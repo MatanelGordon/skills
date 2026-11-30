@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.23.1 — 2026-11-30
+
+- **Eval sets moved out of the skills, into `evals/` at the repository root.**
+  Every skill shipped its eval set inside it, so the installer and the npm
+  package delivered 344 eval files (695 KB, whole fake projects among them) to
+  everyone who installed a skill. Each skill's eval set is now at
+  `evals/<name>/` and each agent's at `evals/agents/<name>.evals.json`, moved
+  with `git mv`, with not one byte changed. A copy install of every skill drops
+  from 452 files (1.67 MB) to 108 (0.98 MB); the npm package from 495 files
+  (2.02 MB unpacked) to 151 (1.35 MB).
+- **`npm run eval:stage -- [name...]`** rebuilds the layout the external
+  evaluators read: `.tmp/eval/skills/<name>/` is the skill with its eval set
+  copied back in as `evals/`, byte for byte what the skill folder held before
+  this change, so `files` paths in the cases are unchanged. With no name it
+  stages every skill and agent. `.tmp/` is git-ignored.
+- `npm run validate`, `npm run normalize-evals` and `npm run eval` read the new
+  layout directly. Validate now fails if an eval set is back inside a skill or
+  beside an agent, if a set in `evals/` has no skill or agent of that name (left
+  behind by a removal or a rename), or if a skill is named `agents`; it still
+  syntax-checks code inside eval sets. A package test fails if the npm package
+  would ship any eval file.
+- `council`'s `verify-live-smoke` finds its scenario in a staged copy or in the
+  repository checkout (which a symlinked install reaches), and an installed copy
+  now says where the scenario is instead of failing on a missing file. Tests in
+  `development-workflow`, `mutation-testing` and `visual-plan` read eval sets
+  from `evals/`. `EVALS.md`, the README and `tools/planning-eval` describe the
+  new layout and the staging step.
+
 ## 1.23.0 — 2026-11-24
 
 One release for the improvement pull requests merged together on

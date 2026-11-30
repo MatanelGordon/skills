@@ -13,8 +13,9 @@
  * It copies, never links, and a link at the source is copied as what it points at: Windows
  * needs junctions for folder links, and the evaluators copy a skill into a container where a
  * link would point at nothing. Everything is built in a partial folder first and moved into
- * place only once every copy has succeeded, so a failure leaves .tmp/eval/ as it was. Each
- * staged skill is replaced whole, so nothing deleted at the source lingers. With no names,
+ * place only once every copy has succeeded, with what it replaces moved aside rather than
+ * deleted, so a failure leaves .tmp/eval/ as it was. One stage runs at a time
+ * (.tmp/eval.lock). Each staged skill is replaced whole, so nothing deleted at the source lingers. With no names,
  * .tmp/eval/ is rebuilt from scratch with every skill and agent. Agents are staged in the old
  * agents/ layout for any tool that reads it; neither external evaluator loads agents today.
  * A staged copy is disposable: send evaluator output somewhere else.
@@ -22,7 +23,7 @@
  *   node install/stage-evals.mjs [--root DIR] [name ...]
  */
 import { lstatSync } from 'node:fs';
-import { copyFile, cp, mkdir, readdir, rename, rm } from 'node:fs/promises';
+import { copyFile, cp, mkdir, open, readFile, readdir, rename, rm } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isEntryPoint } from './entry-point.mjs';
@@ -78,7 +79,7 @@ function problemsWith(root, { skills, agents }) {
   const problems = [];
   for (const name of skills) {
     if (kindAt(join(root, 'evals', name)) !== 'dir') {
-      problems.push(`${name}: evals/${name}/ is missing, so there is no eval set to stage`);
+      problems.push(`${name}: evals/${name}/ is missing or not a real folder, so there is no eval set to stage`);
     }
     if (kindAt(join(root, 'skills', name, 'evals')) !== 'missing') {
       problems.push(`${name}: skills/${name}/evals exists; eval sets live in evals/${name}/ (move it there, or delete it if it only holds leftovers)`);
@@ -111,49 +112,149 @@ async function build(root, buildRoot, { skills, agents }) {
   }
 }
 
-/** Move what `build` made into .tmp/eval/, replacing each staged unit whole (everything when `everything`). */
-async function moveIntoPlace(buildRoot, stageRoot, { skills, agents }, everything) {
-  await mkdir(stageRoot, { recursive: true });
-  if (everything) {
-    await rm(join(stageRoot, 'skills'), { recursive: true, force: true });
-    await rm(join(stageRoot, 'agents'), { recursive: true, force: true });
-  }
-  if (skills.length > 0) await mkdir(join(stageRoot, 'skills'), { recursive: true });
-  for (const name of skills) {
-    await rm(join(stageRoot, 'skills', name), { recursive: true, force: true });
-    await rename(join(buildRoot, 'skills', name), join(stageRoot, 'skills', name));
-  }
-  if (agents.length > 0) await mkdir(join(stageRoot, 'agents'), { recursive: true });
-  for (const file of agents.flatMap(agentFiles)) {
-    await rename(join(buildRoot, 'agents', file), join(stageRoot, 'agents', file));
+/** Rename `from` to `to` for every pair, in order; on a failure, undo the ones done and rethrow. */
+async function renameAll(pairs) {
+  const done = [];
+  try {
+    for (const [from, to] of pairs) {
+      await rename(from, to);
+      done.push([from, to]);
+    }
+  } catch (error) {
+    for (const [from, to] of done.reverse()) {
+      await rename(to, from).catch(() => { error.rollbackFailed = true; });
+    }
+    throw error;
   }
 }
 
 /**
+ * Move what `build` made into .tmp/eval/. Each unit it replaces (everything, when `everything`) is
+ * first moved aside into the build folder, not deleted, so a failure part way puts it back.
+ */
+async function moveIntoPlace(buildRoot, stageRoot, { skills, agents }, everything) {
+  const aside = join(buildRoot, '.replaced');
+  await mkdir(join(aside, 'skills'), { recursive: true });
+  await mkdir(join(aside, 'agents'), { recursive: true });
+  await mkdir(stageRoot, { recursive: true });
+  const swap = (newPath, stagedPath, asidePath) => [
+    ...(kindAt(stagedPath) === 'missing' ? [] : [[stagedPath, asidePath]]),
+    ...(kindAt(newPath) === 'missing' ? [] : [[newPath, stagedPath]]),
+  ];
+  const pairs = [];
+  if (everything) {
+    for (const folder of ['skills', 'agents']) {
+      pairs.push(...swap(join(buildRoot, folder), join(stageRoot, folder), join(aside, folder, folder)));
+    }
+  } else {
+    if (skills.length > 0) await mkdir(join(stageRoot, 'skills'), { recursive: true });
+    if (agents.length > 0) await mkdir(join(stageRoot, 'agents'), { recursive: true });
+    for (const name of skills) {
+      pairs.push(...swap(join(buildRoot, 'skills', name), join(stageRoot, 'skills', name), join(aside, 'skills', name)));
+    }
+    for (const file of agents.flatMap(agentFiles)) {
+      pairs.push(...swap(join(buildRoot, 'agents', file), join(stageRoot, 'agents', file), join(aside, 'agents', file)));
+    }
+  }
+  await renameAll(pairs);
+}
+
+const isAlive = (pid) => {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === 'EPERM';
+  }
+};
+
+const LOCK_ATTEMPTS = 3;
+
+/**
+ * Take .tmp/eval.lock, holding this process's id. A lock whose process is gone is taken over; an
+ * empty one is being written by a stage that is starting, so it counts as held. Returns false
+ * while another stage is running.
+ */
+async function takeLock(lockPath) {
+  for (let attempt = 0; attempt < LOCK_ATTEMPTS; attempt++) {
+    try {
+      const handle = await open(lockPath, 'wx');
+      await handle.writeFile(String(process.pid));
+      await handle.close();
+      return true;
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+    }
+    let holder;
+    try {
+      holder = (await readFile(lockPath, 'utf8')).trim();
+    } catch (error) {
+      if (error.code === 'ENOENT') continue; // released in between: try again
+      throw error;
+    }
+    if (holder === '' || isAlive(Number(holder))) return false;
+    await rm(lockPath, { force: true });
+  }
+  return false;
+}
+
+/** Partial folders left by a run that was interrupted: with the lock held, no other run owns one. */
+async function removeLeftovers(tmpRoot) {
+  const prefix = `${STAGE_PATH[STAGE_PATH.length - 1]}.partial-`;
+  for (const entry of await readdir(tmpRoot)) {
+    if (entry.startsWith(prefix)) await rm(join(tmpRoot, entry), { recursive: true, force: true });
+  }
+}
+
+/** The staging folders must each be a real folder or absent; anything else is never built over. */
+function stagingProblems(absoluteRoot, stageRoot) {
+  const places = [join(absoluteRoot, STAGE_PATH[0]), stageRoot, join(stageRoot, 'skills'), join(stageRoot, 'agents')];
+  return places
+    .filter((place) => !['dir', 'missing'].includes(kindAt(place)))
+    .map((place) => `${relative(absoluteRoot, place)} is not a folder; remove it and stage again`);
+}
+
+const failureMessage = (absoluteRoot, error) => {
+  const where = error.path ? ` at ${relative(absoluteRoot, error.path)}` : '';
+  const outcome = error.rollbackFailed
+    ? `${STAGE_PATH.join('/')}/ may be incomplete; stage again`
+    : `${STAGE_PATH.join('/')}/ was left as it was`;
+  return `could not stage (${error.code ?? error.message}${where}); ${outcome}`;
+};
+
+/**
  * Stage the named skills and agents (all of them when `names` is empty) under <root>/.tmp/eval.
  * Returns { staged: [{ kind, name, path }], problems }. Every requested unit is checked, then
- * copied into a partial folder, before anything under .tmp/eval/ changes: a problem or a failed
- * copy leaves it as it was. Throws StageUsageError for a root with no skills/ or an unknown name.
+ * copied into a partial folder, and only then moved into place, with whatever it replaces moved
+ * aside first: a problem or a failure at any step leaves .tmp/eval/ as it was. One stage runs at a
+ * time (.tmp/eval.lock). Throws StageUsageError for a root with no skills/ or an unknown name.
  */
 export async function stageEvals({ root = DEFAULT_ROOT, names = [] } = {}) {
   const absoluteRoot = resolve(root);
   if (kindAt(join(absoluteRoot, 'skills')) !== 'dir') throw new StageUsageError(`no skills/ folder under ${absoluteRoot}`);
   const selected = select(await repositoryUnits(absoluteRoot), names);
-  const problems = problemsWith(absoluteRoot, selected);
+  const stageRoot = join(absoluteRoot, ...STAGE_PATH);
+  const problems = [...problemsWith(absoluteRoot, selected), ...stagingProblems(absoluteRoot, stageRoot)];
   if (problems.length > 0) return { staged: [], problems };
 
-  const stageRoot = join(absoluteRoot, ...STAGE_PATH);
+  const tmpRoot = join(absoluteRoot, STAGE_PATH[0]);
+  const lockPath = `${stageRoot}.lock`;
+  await mkdir(tmpRoot, { recursive: true });
+  if (!(await takeLock(lockPath))) {
+    return { staged: [], problems: [`another eval:stage is running (${relative(absoluteRoot, lockPath)}); wait for it, or delete the lock if no stage is running`] };
+  }
   const buildRoot = `${stageRoot}.partial-${process.pid}`;
   try {
-    await rm(buildRoot, { recursive: true, force: true });
+    await removeLeftovers(tmpRoot);
     await build(absoluteRoot, buildRoot, selected);
+    await moveIntoPlace(buildRoot, stageRoot, selected, names.length === 0);
   } catch (error) {
-    await rm(buildRoot, { recursive: true, force: true });
-    const where = error.path ? ` at ${relative(absoluteRoot, error.path)}` : '';
-    return { staged: [], problems: [`could not stage (${error.code ?? error.message}${where}); ${STAGE_PATH.join('/')}/ was left as it was`] };
+    return { staged: [], problems: [failureMessage(absoluteRoot, error)] };
+  } finally {
+    await rm(buildRoot, { recursive: true, force: true }).catch(() => {});
+    await rm(lockPath, { force: true });
   }
-  await moveIntoPlace(buildRoot, stageRoot, selected, names.length === 0);
-  await rm(buildRoot, { recursive: true, force: true });
   return {
     staged: [
       ...selected.skills.map((name) => ({ kind: 'skill', name, path: join(stageRoot, 'skills', name) })),

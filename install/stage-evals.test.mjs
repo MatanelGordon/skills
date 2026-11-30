@@ -4,14 +4,26 @@ import { existsSync } from 'node:fs';
 import { chmod, lstat, mkdtemp, mkdir, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import test from 'node:test';
+import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { stageEvals } from './stage-evals.mjs';
 
 const CLI = fileURLToPath(new URL('./stage-evals.mjs', import.meta.url));
 const runCli = (...args) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8' });
-const makeTemp = () => mkdtemp(join(tmpdir(), 'skills-stage-evals-test-'));
+const temporaryFolders = [];
+const makeTemp = async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'skills-stage-evals-test-'));
+  temporaryFolders.push(folder);
+  return folder;
+};
+after(async () => {
+  // A test may leave a folder read-only on purpose; make it removable first.
+  for (const folder of temporaryFolders) {
+    spawnSync('chmod', ['-R', 'u+rwx', folder], { stdio: 'ignore' });
+    await rm(folder, { recursive: true, force: true });
+  }
+});
 
 async function put(root, relativePath, content) {
   const file = join(root, ...relativePath.split('/'));
@@ -216,4 +228,47 @@ test('a linked file is staged as a copy of what it points at', { skip: process.p
   const copy = staged(root, 'skills', 'alpha', 'references', 'shared.md');
   assert.ok((await lstat(copy)).isFile(), 'a regular file, not a link that points nowhere in the copy');
   assert.equal(await readFile(copy, 'utf8'), '# Shared notes\n');
+});
+
+test('a failure while moving the new copy into place puts the old one back', unreadable, async () => {
+  const root = await writeRepo();
+  await stageEvals({ root });
+  const before = await files(join(root, '.tmp'));
+  // A read-only folder cannot be moved to another parent: replacing the agents fails after the skills moved.
+  const agents = staged(root, 'agents');
+  await chmod(agents, 0o555);
+  let result;
+  try {
+    result = await stageEvals({ root });
+  } finally {
+    await chmod(agents, 0o755);
+  }
+  assert.equal(result.staged.length, 0);
+  assert.ok(result.problems.some((problem) => /could not stage/.test(problem) && /left as it was/.test(problem)), result.problems.join('\n'));
+  assert.deepEqual(await files(join(root, '.tmp')), before, 'the earlier stage is back and no partial folder is left');
+});
+
+test('a staging folder that is not a folder is reported before anything is built', async () => {
+  const root = await writeRepo();
+  await put(root, '.tmp/eval', 'a file where the staging folder goes\n');
+  const result = await stageEvals({ root });
+  assert.equal(result.staged.length, 0);
+  assert.ok(result.problems.some((problem) => /\.tmp[\\/]eval is not a folder/.test(problem)), result.problems.join('\n'));
+  assert.deepEqual(await readdir(join(root, '.tmp')), ['eval']);
+});
+
+test('a second stage while one is running is refused; a lock left by a process that is gone is not', async () => {
+  const root = await writeRepo();
+  await put(root, '.tmp/eval.lock', String(process.pid));
+  const refused = await stageEvals({ root });
+  assert.equal(refused.staged.length, 0);
+  assert.ok(refused.problems.some((problem) => /another eval:stage is running/.test(problem)), refused.problems.join('\n'));
+  assert.equal(existsSync(staged(root, 'skills')), false);
+
+  const gone = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' });
+  await put(root, '.tmp/eval.lock', gone.stdout);
+  await put(root, '.tmp/eval.partial-1/skills/alpha/SKILL.md', 'left by an interrupted run\n');
+  const result = await stageEvals({ root });
+  assert.deepEqual(result.problems, []);
+  assert.deepEqual((await readdir(join(root, '.tmp'))).sort(), ['eval'], 'the stale lock and partial folder are gone');
 });

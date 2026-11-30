@@ -175,6 +175,10 @@ export async function validateRepository(root = DEFAULT_ROOT) {
     if (occupied(join(skillsRoot, dir, 'evals'))) {
       fail(dir, `skills/${dir}/evals exists; eval sets live in evals/${dir}/ and are never installed (git mv skills/${dir}/evals evals/${dir}, or delete it if it only holds leftovers)`);
     }
+    if (occupied(join(root, 'evals', dir)) && !isFolder(join(root, 'evals', dir))) {
+      fail(dir, `evals/${dir} is not a folder; an eval set must be a real folder, not a file or a link`);
+      continue;
+    }
     const evalPath = join(root, 'evals', dir, 'evals.json');
     if (!existsSync(evalPath)) {
       fail(dir, `evals/${dir}/evals.json missing — every skill needs a verification suite`);
@@ -251,6 +255,9 @@ export async function validateRepository(root = DEFAULT_ROOT) {
       if (entry.isFile() || entry.name === AGENT_EVALS_FOLDER || names.has(entry.name)) continue;
       fail(`evals/${entry.name}`, `no skill skills/${entry.name}/ for this eval set; move it with its skill or delete it`);
     }
+  }
+  if (occupied(agentEvalsRoot) && !isFolder(agentEvalsRoot)) {
+    fail(`evals/${AGENT_EVALS_FOLDER}`, 'not a folder; the agents\' eval sets must be in a real folder, not a file or a link');
   }
   if (isFolder(agentEvalsRoot)) {
     for (const file of (await readdir(agentEvalsRoot)).filter((name) => name.endsWith('.evals.json')).sort()) {

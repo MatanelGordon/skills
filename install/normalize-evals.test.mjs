@@ -135,15 +135,15 @@ test('only eval sets in evals/ whose skill exists are read: not evals left in a 
   ]);
 });
 
-test('an eval set folder that is a symlink does not pass its fixtures', { skip: process.platform === 'win32' }, async () => {
+test('an eval set reached through a link is not read or rewritten; the validator reports it', { skip: process.platform === 'win32' }, async () => {
   const root = await writeMessyRepo();
-  await normalizeRepository(root);
-  assert.deepEqual((await checkRepositoryEvals(root)).errors, []);
   await rename(join(root, 'evals', 'messy'), join(root, 'outside-set'));
   await symlink(join(root, 'outside-set'), join(root, 'evals', 'messy'), 'dir');
-  const { errors } = await checkRepositoryEvals(root);
-  assert.equal(errors.length, 4, JSON.stringify(errors));
-  for (const { message } of errors) assert.match(message, /is not a regular file/);
+  const before = await snapshot(root, 'outside-set');
+  const results = await normalizeRepository(root);
+  assert.deepEqual(results.map((result) => result.scope), ['evals/agents/reviewer.evals.json']);
+  assert.deepEqual(await snapshot(root, 'outside-set'), before, 'nothing is written through the link');
+  assert.ok(!(await checkRepositoryEvals(root)).errors.some(({ scope }) => scope === 'messy'));
 });
 
 test('a second run changes nothing: same bytes, no rewrites', async () => {

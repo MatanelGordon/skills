@@ -110,7 +110,8 @@ export async function findEvalFiles(root) {
   const skillFiles = [];
   for (const name of skillDirs) {
     const file = join(root, 'evals', name, 'evals.json');
-    if (await exists(file)) skillFiles.push({ file, kind: 'skill', scope: name, pathOf: repositoryPathOf('skill', name) });
+    // Only a real folder: a set reached through a link, or a file in its place, is the validator's to report.
+    if (lstatOrNull(join(root, 'evals', name))?.isDirectory() && await exists(file)) skillFiles.push({ file, kind: 'skill', scope: name, pathOf: repositoryPathOf('skill', name) });
   }
 
   const agentsRoot = join(root, 'evals', AGENT_EVALS_FOLDER);

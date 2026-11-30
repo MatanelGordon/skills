@@ -310,8 +310,23 @@ test('validator reports, without crashing, an eval set or the agents folder that
   await writeFile(join(root, 'agents', 'valid-agent.md'), '---\nname: valid-agent\ndescription: A valid agent fixture.\n---\n');
   await writeFile(join(root, 'evals', 'agents'), 'not a folder\n');
   assert.deepEqual(await layoutFailures(root), [
-    'valid-skill: evals/valid-skill/evals.json missing — every skill needs a verification suite',
+    'valid-skill: evals/valid-skill is not a folder; an eval set must be a real folder, not a file or a link',
     'agents/valid-agent.md: missing its eval set evals/agents/valid-agent.evals.json',
+    'evals/agents: not a folder; the agents\' eval sets must be in a real folder, not a file or a link',
+  ]);
+  const { normalizeRepository } = await import('./normalize-evals.mjs');
+  assert.deepEqual(await normalizeRepository(root, { write: false }), []);
+});
+
+test('validator does not read an eval set through a link, which it could not check', { skip: process.platform === 'win32' }, async () => {
+  const root = await writeValidRepo();
+  const elsewhere = join(root, 'elsewhere');
+  await cp(join(root, 'evals', 'valid-skill'), elsewhere, { recursive: true });
+  await writeFile(join(elsewhere, 'broken.mjs'), 'export const broken = ;\n');
+  await rm(join(root, 'evals', 'valid-skill'), { recursive: true });
+  await symlink(elsewhere, join(root, 'evals', 'valid-skill'), 'dir');
+  assert.deepEqual(await layoutFailures(root), [
+    'valid-skill: evals/valid-skill is not a folder; an eval set must be a real folder, not a file or a link',
   ]);
   const { normalizeRepository } = await import('./normalize-evals.mjs');
   assert.deepEqual(await normalizeRepository(root, { write: false }), []);

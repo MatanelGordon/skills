@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { chmod, mkdtemp, mkdir, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdtemp, mkdir, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -177,4 +177,43 @@ test('unknown flags and a missing value for --root are usage errors', () => {
   const result = runCli('--root');
   assert.equal(result.status, 2, result.stdout + result.stderr);
   assert.match(result.stderr, /--root requires a folder/);
+});
+
+test('a folder with no skills/ is a usage error, not an empty stage', async () => {
+  const empty = await makeTemp();
+  await assert.rejects(stageEvals({ root: empty }), /no skills\/ folder/);
+  const cli = runCli('--root', join(empty, 'does-not-exist'));
+  assert.equal(cli.status, 2, cli.stdout + cli.stderr);
+  assert.match(cli.stderr, /no skills\/ folder/);
+});
+
+const unreadable = { skip: process.platform === 'win32' || process.getuid?.() === 0 };
+
+test('a copy that fails partway leaves the staged tree as it was and nothing half-built', unreadable, async () => {
+  const root = await writeRepo();
+  await stageEvals({ root });
+  const before = await files(join(root, '.tmp'));
+  const locked = join(root, 'evals', 'alpha', 'files', '1', 'latin1.txt');
+  await chmod(locked, 0o000);
+  try {
+    const result = await stageEvals({ root });
+    assert.equal(result.staged.length, 0);
+    assert.ok(result.problems.some((problem) => /could not stage/.test(problem) && /left as it was/.test(problem)), result.problems.join('\n'));
+    const cli = runCli('--root', root, 'alpha');
+    assert.equal(cli.status, 1, cli.stdout + cli.stderr);
+    assert.match(cli.stderr, /Nothing was staged/);
+  } finally {
+    await chmod(locked, 0o644);
+  }
+  assert.deepEqual(await files(join(root, '.tmp')), before, 'the earlier stage is intact and no partial folder is left');
+});
+
+test('a linked file is staged as a copy of what it points at', { skip: process.platform === 'win32' }, async () => {
+  const root = await writeRepo();
+  await put(root, 'shared/notes.md', '# Shared notes\n');
+  await symlink(join('..', '..', '..', 'shared', 'notes.md'), join(root, 'skills', 'alpha', 'references', 'shared.md'));
+  await stageEvals({ root, names: ['alpha'] });
+  const copy = staged(root, 'skills', 'alpha', 'references', 'shared.md');
+  assert.ok((await lstat(copy)).isFile(), 'a regular file, not a link that points nowhere in the copy');
+  assert.equal(await readFile(copy, 'utf8'), '# Shared notes\n');
 });

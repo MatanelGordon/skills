@@ -10,15 +10,19 @@
  *   .tmp/eval/skills/<name>/          skills/<name>/ plus evals/<name>/ copied in as evals/
  *   .tmp/eval/agents/<name>.md        agents/<name>.md beside evals/agents/<name>.evals.json
  *
- * It copies, never links: Windows needs junctions for folder links, and the evaluators copy a
- * skill into a container where a link would point at nothing. Each staged skill is replaced
- * whole, so nothing deleted at the source lingers. With no names, .tmp/eval/ is rebuilt from
- * scratch with every skill and agent.
+ * It copies, never links, and a link at the source is copied as what it points at: Windows
+ * needs junctions for folder links, and the evaluators copy a skill into a container where a
+ * link would point at nothing. Everything is built in a partial folder first and moved into
+ * place only once every copy has succeeded, so a failure leaves .tmp/eval/ as it was. Each
+ * staged skill is replaced whole, so nothing deleted at the source lingers. With no names,
+ * .tmp/eval/ is rebuilt from scratch with every skill and agent. Agents are staged in the old
+ * agents/ layout for any tool that reads it; neither external evaluator loads agents today.
+ * A staged copy is disposable: send evaluator output somewhere else.
  *
  *   node install/stage-evals.mjs [--root DIR] [name ...]
  */
 import { lstatSync } from 'node:fs';
-import { copyFile, cp, mkdir, readdir, rm } from 'node:fs/promises';
+import { copyFile, cp, mkdir, readdir, rename, rm } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isEntryPoint } from './entry-point.mjs';
@@ -88,50 +92,75 @@ function problemsWith(root, { skills, agents }) {
   return problems;
 }
 
-const COPY_OPTIONS = Object.freeze({ recursive: true, errorOnExist: true, force: false, verbatimSymlinks: true });
+// dereference: a link is copied as the file or folder it points at, never as a link.
+const COPY_OPTIONS = Object.freeze({ recursive: true, errorOnExist: true, force: false, dereference: true });
+const agentFiles = (name) => [`${name}.md`, `${name}.evals.json`];
 
-async function stageSkill(root, stageRoot, name) {
-  const destination = join(stageRoot, 'skills', name);
-  await rm(destination, { recursive: true, force: true });
-  await cp(join(root, 'skills', name), destination, COPY_OPTIONS);
-  await cp(join(root, 'evals', name), join(destination, 'evals'), COPY_OPTIONS);
-  return { kind: 'skill', name, path: destination };
+/** Copy every selected unit into `buildRoot`, laid out as .tmp/eval/ will be. Throws on the first failed copy. */
+async function build(root, buildRoot, { skills, agents }) {
+  for (const name of skills) {
+    const destination = join(buildRoot, 'skills', name);
+    await cp(join(root, 'skills', name), destination, COPY_OPTIONS);
+    await cp(join(root, 'evals', name), join(destination, 'evals'), COPY_OPTIONS);
+  }
+  if (agents.length > 0) await mkdir(join(buildRoot, 'agents'), { recursive: true });
+  for (const name of agents) {
+    const [definition, evalSet] = agentFiles(name);
+    await copyFile(join(root, 'agents', definition), join(buildRoot, 'agents', definition));
+    await copyFile(join(root, 'evals', AGENT_EVALS_FOLDER, evalSet), join(buildRoot, 'agents', evalSet));
+  }
 }
 
-async function stageAgent(root, stageRoot, name) {
-  const destination = join(stageRoot, 'agents');
-  await mkdir(destination, { recursive: true });
-  const sources = [
-    [join(root, 'agents', `${name}.md`), join(destination, `${name}.md`)],
-    [join(root, 'evals', AGENT_EVALS_FOLDER, `${name}.evals.json`), join(destination, `${name}.evals.json`)],
-  ];
-  for (const [source, target] of sources) {
-    await rm(target, { force: true });
-    await copyFile(source, target);
+/** Move what `build` made into .tmp/eval/, replacing each staged unit whole (everything when `everything`). */
+async function moveIntoPlace(buildRoot, stageRoot, { skills, agents }, everything) {
+  await mkdir(stageRoot, { recursive: true });
+  if (everything) {
+    await rm(join(stageRoot, 'skills'), { recursive: true, force: true });
+    await rm(join(stageRoot, 'agents'), { recursive: true, force: true });
   }
-  return { kind: 'agent', name, path: destination };
+  if (skills.length > 0) await mkdir(join(stageRoot, 'skills'), { recursive: true });
+  for (const name of skills) {
+    await rm(join(stageRoot, 'skills', name), { recursive: true, force: true });
+    await rename(join(buildRoot, 'skills', name), join(stageRoot, 'skills', name));
+  }
+  if (agents.length > 0) await mkdir(join(stageRoot, 'agents'), { recursive: true });
+  for (const file of agents.flatMap(agentFiles)) {
+    await rename(join(buildRoot, 'agents', file), join(stageRoot, 'agents', file));
+  }
 }
 
 /**
  * Stage the named skills and agents (all of them when `names` is empty) under <root>/.tmp/eval.
- * Returns { staged: [{ kind, name, path }], problems }. Every requested unit is checked before
- * anything is written, so a problem leaves the staging folder as it was.
+ * Returns { staged: [{ kind, name, path }], problems }. Every requested unit is checked, then
+ * copied into a partial folder, before anything under .tmp/eval/ changes: a problem or a failed
+ * copy leaves it as it was. Throws StageUsageError for a root with no skills/ or an unknown name.
  */
 export async function stageEvals({ root = DEFAULT_ROOT, names = [] } = {}) {
   const absoluteRoot = resolve(root);
+  if (kindAt(join(absoluteRoot, 'skills')) !== 'dir') throw new StageUsageError(`no skills/ folder under ${absoluteRoot}`);
   const selected = select(await repositoryUnits(absoluteRoot), names);
   const problems = problemsWith(absoluteRoot, selected);
   if (problems.length > 0) return { staged: [], problems };
 
   const stageRoot = join(absoluteRoot, ...STAGE_PATH);
-  if (names.length === 0) {
-    await rm(join(stageRoot, 'skills'), { recursive: true, force: true });
-    await rm(join(stageRoot, 'agents'), { recursive: true, force: true });
+  const buildRoot = `${stageRoot}.partial-${process.pid}`;
+  try {
+    await rm(buildRoot, { recursive: true, force: true });
+    await build(absoluteRoot, buildRoot, selected);
+  } catch (error) {
+    await rm(buildRoot, { recursive: true, force: true });
+    const where = error.path ? ` at ${relative(absoluteRoot, error.path)}` : '';
+    return { staged: [], problems: [`could not stage (${error.code ?? error.message}${where}); ${STAGE_PATH.join('/')}/ was left as it was`] };
   }
-  const staged = [];
-  for (const name of selected.skills) staged.push(await stageSkill(absoluteRoot, stageRoot, name));
-  for (const name of selected.agents) staged.push(await stageAgent(absoluteRoot, stageRoot, name));
-  return { staged, problems: [] };
+  await moveIntoPlace(buildRoot, stageRoot, selected, names.length === 0);
+  await rm(buildRoot, { recursive: true, force: true });
+  return {
+    staged: [
+      ...selected.skills.map((name) => ({ kind: 'skill', name, path: join(stageRoot, 'skills', name) })),
+      ...selected.agents.map((name) => ({ kind: 'agent', name, path: join(stageRoot, 'agents') })),
+    ],
+    problems: [],
+  };
 }
 
 export function parseArgs(args) {

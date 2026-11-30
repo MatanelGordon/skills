@@ -280,12 +280,30 @@ test('a second stage while one is running is refused; a lock left by a process t
     'the stale lock and the dead run\'s partial folder are gone; a live run\'s is not touched');
 });
 
-test('a lock holding this process\'s own id is stale: a container reuses ids from run to run', async () => {
+test('stages started together in one process are each refused or complete, never half-built', async () => {
   const root = await writeRepo();
+  await stageEvals({ root });
+  for (let round = 0; round < 5; round++) {
+    const results = await Promise.all(['alpha', 'alpha', 'beta', 'reviewer'].map((name) => stageEvals({ root, names: [name] })));
+    assert.ok(results.some((result) => result.problems.length === 0), 'one of them stages');
+    for (const result of results) {
+      if (result.problems.length > 0) {
+        assert.ok(result.problems.every((problem) => /another eval:stage is running/.test(problem)), result.problems.join('\n'));
+      }
+    }
+    for (const name of ['alpha', 'beta']) assert.deepEqual(await files(staged(root, 'skills', name)), await inSkillLayout(root, name));
+  }
+  // A lock holding this process's own id is a stage this process is running.
   await put(root, '.tmp/eval.lock', String(process.pid));
+  assert.ok((await stageEvals({ root })).problems.some((problem) => /another eval:stage is running/.test(problem)));
+  await rm(join(root, '.tmp', 'eval.lock'));
+});
+
+test('an empty lock is a stage that is starting, so it counts as held', async () => {
+  const root = await writeRepo();
+  await put(root, '.tmp/eval.lock', '');
   const result = await stageEvals({ root });
-  assert.deepEqual(result.problems, []);
-  assert.equal(existsSync(join(root, '.tmp', 'eval.lock')), false);
+  assert.ok(result.problems.some((problem) => /another eval:stage is running/.test(problem)), result.problems.join('\n'));
 });
 
 test('a linked or missing evals/agents folder is refused like a linked skill eval set', async () => {

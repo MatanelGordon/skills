@@ -14,10 +14,12 @@
  * needs junctions for folder links, and the evaluators copy a skill into a container where a
  * link would point at nothing. Everything is built in a partial folder first and moved into
  * place only once every copy has succeeded, with what it replaces moved aside rather than
- * deleted, so a failure leaves .tmp/eval/ as it was. One stage runs at a time
- * (.tmp/eval.lock). Each staged skill is replaced whole, so nothing deleted at the source lingers. With no names,
- * .tmp/eval/ is rebuilt from scratch with every skill and agent. Agents are staged in the old
- * agents/ layout for any tool that reads it; neither external evaluator loads agents today.
+ * deleted, so a failure leaves .tmp/eval/ as it was. One stage runs at a time on a machine
+ * (.tmp/eval.lock holds the process id, so it does not reach across containers that share the
+ * folder). Each staged skill is replaced whole, so nothing deleted at the source lingers. With
+ * no names, .tmp/eval/skills/ and .tmp/eval/agents/ are replaced with every skill and agent.
+ * Agents are staged in the old agents/ layout for any tool that reads it; neither external
+ * evaluator loads agents today.
  * A staged copy is disposable: send evaluator output somewhere else.
  *
  *   node install/stage-evals.mjs [--root DIR] [name ...]
@@ -162,10 +164,9 @@ async function moveIntoPlace(buildRoot, stageRoot, { skills, agents }, everythin
   await renameAll(pairs);
 }
 
-// This process's own id counts as gone: a lock or partial folder holding it is left from an earlier
-// run that had the same id, as happens from one container run to the next.
+// This process counts as alive: a lock holding its id is a stage it is running now.
 const isAlive = (pid) => {
-  if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return false;
+  if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
     process.kill(pid, 0);
     return true;
@@ -230,7 +231,7 @@ function stagingProblems(absoluteRoot, stageRoot) {
 const failureMessage = (absoluteRoot, error, buildRoot) => {
   const where = error.path ? ` at ${relative(absoluteRoot, error.path)}` : '';
   const outcome = error.rollbackFailed
-    ? `${STAGE_PATH.join('/')}/ may be incomplete, and what it replaced is kept in ${relative(absoluteRoot, buildRoot)}; stage again`
+    ? `${STAGE_PATH.join('/')}/ may be incomplete, and what it replaced is kept in ${relative(absoluteRoot, buildRoot)}; copy out anything you need from it, then stage again`
     : `${STAGE_PATH.join('/')}/ was left as it was`;
   return `could not stage (${error.code ?? error.message}${where}); ${outcome}`;
 };

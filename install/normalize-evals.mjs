@@ -6,6 +6,11 @@
  * answers "what is at this path", applies the fixture writes, copies and moves the
  * normaliser asks for, and rewrites the JSON. Running it twice changes nothing
  * the second time, so it is safe to rerun after any merge.
+ *
+ * A skill's eval set lives in evals/<skill>/, outside the skill, so installs carry none.
+ * Its `files` paths are still written from the skill folder (`evals/files/1/a.txt`), the
+ * layout the external runners read after `npm run eval:stage`. Every path is resolved
+ * through that view: `evals/...` is in evals/<skill>/, anything else in skills/<skill>/.
  */
 import { closeSync, lstatSync, openSync, readSync } from 'node:fs';
 import { copyFile, mkdir, readFile, readdir, rename, rm, rmdir, writeFile } from 'node:fs/promises';
@@ -15,6 +20,8 @@ import { isEntryPoint } from './entry-point.mjs';
 import { checkEvalDocument, duplicateKeys, normalizeEvalDocument, serializeEvalDocument } from './eval-format.mjs';
 
 const DEFAULT_ROOT = fileURLToPath(new URL('..', import.meta.url));
+// evals/agents/ holds each agent's <name>.evals.json; every other folder in evals/ is a skill's.
+export const AGENT_EVALS_FOLDER = 'agents';
 const TEXT_PROBE_BYTES = 4096;
 const EXIT_PROBLEMS = 1;
 const EXIT_USAGE = 2;
@@ -75,7 +82,23 @@ export const lookupIn = (baseDir) => (relativePath) => {
   return { kind: 'file', bytes: stats.size, isText: looksLikeText(inside(baseDir, relativePath), stats.size) };
 };
 
-/** Every eval file in the repository: one per skill, one per agent. */
+/**
+ * Where a path written from the skill folder lives in the repository: `evals` and `evals/...`
+ * in evals/<skill>/, anything else in skills/<skill>/. For an agent, everything is in evals/agents/
+ * (agent cases list no files, so that is never looked up in practice).
+ */
+export const repositoryPathOf = (kind, name) => (path) => {
+  if (kind === 'agent') return `evals/${AGENT_EVALS_FOLDER}/${path}`;
+  if (path === 'evals') return `evals/${name}`;
+  if (path.startsWith('evals/')) return `evals/${name}/${path.slice('evals/'.length)}`;
+  return `skills/${name}/${path}`;
+};
+
+/**
+ * Every eval file in the repository: evals/<skill>/evals.json for each folder in skills/ that has
+ * one, then evals/agents/*.evals.json. A set whose skill is gone, or one left inside a skill, is not
+ * read here; the validator reports both.
+ */
 export async function findEvalFiles(root) {
   const skillsRoot = join(root, 'skills');
   if (!(await exists(skillsRoot))) throw new EvalFileError(`no skills/ folder under ${root}`);
@@ -86,19 +109,29 @@ export async function findEvalFiles(root) {
     .sort();
   const skillFiles = [];
   for (const name of skillDirs) {
-    const file = join(skillsRoot, name, 'evals', 'evals.json');
-    if (await exists(file)) skillFiles.push({ file, kind: 'skill', scope: name, baseDir: join(skillsRoot, name) });
+    const file = join(root, 'evals', name, 'evals.json');
+    // Only a real folder: a set reached through a link, or a file in its place, is the validator's to report.
+    if (lstatOrNull(join(root, 'evals', name))?.isDirectory() && await exists(file)) skillFiles.push({ file, kind: 'skill', scope: name, pathOf: repositoryPathOf('skill', name) });
   }
 
-  const agentsRoot = join(root, 'agents');
-  const agentNames = (await exists(agentsRoot))
+  const agentsRoot = join(root, 'evals', AGENT_EVALS_FOLDER);
+  const agentNames = lstatOrNull(agentsRoot)?.isDirectory()
     ? (await readdir(agentsRoot)).filter((name) => name.endsWith('.evals.json')).sort()
     : [];
-  const agentFiles = agentNames.map((name) => (
-    { file: join(agentsRoot, name), kind: 'agent', scope: `agents/${name}`, baseDir: agentsRoot }
-  ));
+  const agentFiles = agentNames.map((name) => ({
+    file: join(agentsRoot, name),
+    kind: 'agent',
+    scope: `evals/${AGENT_EVALS_FOLDER}/${name}`,
+    pathOf: repositoryPathOf('agent', name),
+  }));
   return [...skillFiles, ...agentFiles];
 }
+
+/** "What is at this path", for a path written from the skill folder, checked from the repository root. */
+const lookupFor = (root, target) => {
+  const lookup = lookupIn(root);
+  return (path) => lookup(target.pathOf(path));
+};
 
 async function readEvalFile(target, root) {
   const raw = await readFile(target.file, 'utf8');
@@ -109,26 +142,30 @@ async function readEvalFile(target, root) {
   }
 }
 
+// Every action names paths from the skill folder; `on` turns one into a path on disk.
+const placeOf = (root, target) => (path) => inside(root, target.pathOf(path));
+
 // Bytes, not decoded text: two different files that decode to the same replacement characters must differ.
-const sourceBytes = async (baseDir, action) => (
-  action.type === 'write' ? Buffer.from(action.content, 'utf8') : readFile(inside(baseDir, action.from))
+const sourceBytes = async (on, action) => (
+  action.type === 'write' ? Buffer.from(action.content, 'utf8') : readFile(on(action.from))
 );
 const destinationOf = (action) => (action.type === 'write' ? action.path : action.to);
 
 /** Why an action cannot be applied, or null. Checked for every action before any is applied. */
-async function blockerFor(baseDir, action) {
+async function blockerFor(root, target, action) {
+  const on = placeOf(root, target);
   const destination = destinationOf(action);
-  if (!(await exists(inside(baseDir, destination)))) return null;
-  const found = lookupIn(baseDir)(destination);
+  if (!(await exists(on(destination)))) return null;
+  const found = lookupFor(root, target)(destination);
   const sameContent = found.kind === 'file'
-    && (await readFile(inside(baseDir, destination))).equals(await sourceBytes(baseDir, action));
+    && (await readFile(on(destination))).equals(await sourceBytes(on, action));
   return sameContent ? null : `${destination} already exists with different content; it was not overwritten`;
 }
 
-/** Remove folders a move emptied, walking up but never past evals/. */
-async function pruneEmptyFolders(baseDir, relativeFolder) {
-  const stopAt = inside(baseDir, 'evals');
-  let folder = inside(baseDir, relativeFolder);
+/** Remove folders a move emptied, walking up but never past the eval set's own folder. */
+async function pruneEmptyFolders(on, relativeFolder) {
+  const stopAt = on('evals');
+  let folder = on(relativeFolder);
   while (folder.startsWith(stopAt) && folder !== stopAt) {
     if ((await readdir(folder)).length > 0) return;
     await rmdir(folder);
@@ -141,14 +178,14 @@ async function pruneEmptyFolders(baseDir, relativeFolder) {
  * longer names it. The file is written under a temporary name and renamed, so an interrupted run
  * never leaves a truncated fixture that a rerun would mistake for a real conflict.
  */
-async function placeFixture(baseDir, action) {
-  const destinationPath = inside(baseDir, destinationOf(action));
+async function placeFixture(on, action) {
+  const destinationPath = on(destinationOf(action));
   if (await exists(destinationPath)) return;
   await mkdir(dirname(destinationPath), { recursive: true });
   const partialPath = `${destinationPath}.partial-${process.pid}`;
   try {
     if (action.type === 'write') await writeFile(partialPath, action.content);
-    else await copyFile(inside(baseDir, action.from), partialPath);
+    else await copyFile(on(action.from), partialPath);
     await rename(partialPath, destinationPath);
   } finally {
     await rm(partialPath, { force: true });
@@ -156,10 +193,10 @@ async function placeFixture(baseDir, action) {
 }
 
 /** Remove the source of a move. A failure here leaves a stray copy, never a broken dataset, so it is reported, not thrown. */
-async function removeMovedSource(baseDir, action) {
+async function removeMovedSource(on, action) {
   try {
-    await rm(inside(baseDir, action.from), { force: true });
-    await pruneEmptyFolders(baseDir, action.from.slice(0, action.from.lastIndexOf('/')));
+    await rm(on(action.from), { force: true });
+    await pruneEmptyFolders(on, action.from.slice(0, action.from.lastIndexOf('/')));
     return null;
   } catch (error) {
     return `could not remove ${action.from} after moving it (${error.code ?? error.message}); evals.json already names the new copy, so delete the old file by hand`;
@@ -177,7 +214,7 @@ async function removeMovedSource(baseDir, action) {
  */
 export async function normalizeEvalFile(target, { root = DEFAULT_ROOT, write = true } = {}) {
   const { raw, doc } = await readEvalFile(target, root);
-  const result = normalizeEvalDocument(doc, lookupIn(target.baseDir), { kind: target.kind, raw });
+  const result = normalizeEvalDocument(doc, lookupFor(root, target), { kind: target.kind, raw });
   const report = { scope: target.scope, file: toRepositoryPath(root, target.file), actions: result.actions, written: false };
   if (result.doc === null) return { ...report, changed: false, problems: result.problems };
 
@@ -185,13 +222,13 @@ export async function normalizeEvalFile(target, { root = DEFAULT_ROOT, write = t
   const changed = text !== withUnixNewlines(raw) || result.actions.length > 0;
   if (!changed) return { ...report, changed, problems: result.problems };
 
-  const blockers = (await Promise.all(result.actions.map((action) => blockerFor(target.baseDir, action)))).filter(Boolean);
+  const blockers = (await Promise.all(result.actions.map((action) => blockerFor(root, target, action)))).filter(Boolean);
   const problems = [...result.problems, ...blockers];
   // A dataset must never be rewritten to point at a fixture this run did not put there.
   if (!write || blockers.length > 0) return { ...report, changed, problems };
 
   try {
-    for (const action of result.actions) await placeFixture(target.baseDir, action);
+    for (const action of result.actions) await placeFixture(placeOf(root, target), action);
   } catch (error) {
     const failure = `could not place fixtures (${error.code ?? error.message}); evals.json was not rewritten and no source was removed, so fix the cause and rerun`;
     return { ...report, changed, problems: [...problems, failure] };
@@ -200,7 +237,7 @@ export async function normalizeEvalFile(target, { root = DEFAULT_ROOT, write = t
   const leftovers = [];
   for (const action of result.actions) {
     if (action.type !== 'move') continue;
-    const leftover = await removeMovedSource(target.baseDir, action);
+    const leftover = await removeMovedSource(placeOf(root, target), action);
     if (leftover) leftovers.push(leftover);
   }
   return { ...report, changed, written: true, problems: [...problems, ...leftovers] };
@@ -236,7 +273,7 @@ export async function checkRepositoryEvals(root = DEFAULT_ROOT) {
     for (const key of duplicated) {
       errors.push({ scope: target.scope, message: `duplicate key ${JSON.stringify(key)} in one object; JSON keeps only the last` });
     }
-    const lookup = lookupIn(target.baseDir);
+    const lookup = lookupFor(absoluteRoot, target);
     const checked = checkEvalDocument(parsed.doc, lookup, { kind: target.kind });
     for (const message of checked.errors) errors.push({ scope: target.scope, message });
     for (const message of checked.warnings) warnings.push({ scope: target.scope, message });

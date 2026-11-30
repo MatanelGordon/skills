@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cp, mkdtemp, mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -12,7 +12,8 @@ const makeTemp = () => mkdtemp(join(tmpdir(), 'skills-validator-test-'));
 
 async function writeValidRepo({ malformed = false, changelogVersion = '1.0.0', readmeSkill = true } = {}) {
   const root = await makeTemp();
-  await mkdir(join(root, 'skills', 'valid-skill', 'evals'), { recursive: true });
+  await mkdir(join(root, 'skills', 'valid-skill'), { recursive: true });
+  await mkdir(join(root, 'evals', 'valid-skill'), { recursive: true });
   await writeFile(join(root, 'package.json'), JSON.stringify({ name: 'fixture', version: '1.0.0' }));
   await writeFile(join(root, 'README.md'), readmeSkill
     ? '# fixture\n[valid-skill](skills/valid-skill/SKILL.md)\n'
@@ -30,7 +31,7 @@ async function writeValidRepo({ malformed = false, changelogVersion = '1.0.0', r
     '# Valid',
     '',
   ].join('\n'));
-  await writeFile(join(root, 'skills', 'valid-skill', 'evals', 'evals.json'), JSON.stringify({
+  await writeFile(join(root, 'evals', 'valid-skill', 'evals.json'), JSON.stringify({
     skill_name: 'valid-skill',
     evals: [{ id: 1, prompt: 'Do it', expected_output: 'Done', files: [], assertions: ['It is done'], expectations: ['It is done'] }],
   }));
@@ -68,7 +69,8 @@ test('validator accepts CRLF frontmatter for skills and agents', async () => {
     '# Valid Agent',
     '',
   ].join('\r\n'));
-  await writeFile(join(root, 'agents', 'valid-agent.evals.json'), JSON.stringify({
+  await mkdir(join(root, 'evals', 'agents'), { recursive: true });
+  await writeFile(join(root, 'evals', 'agents', 'valid-agent.evals.json'), JSON.stringify({
     evals: [{ id: 1, prompt: 'Do it', expected_output: 'Done', files: [], assertions: ['It is done'], expectations: ['It is done'] }],
   }));
   const result = await validateRepository(root);
@@ -116,7 +118,8 @@ async function writeSkill(root, name, descriptionYaml) {
   const target = join(root, 'skills', name);
   if (name !== 'valid-skill') {
     await cp(fixture, target, { recursive: true });
-    const evalsPath = join(target, 'evals', 'evals.json');
+    await cp(join(root, 'evals', 'valid-skill'), join(root, 'evals', name), { recursive: true });
+    const evalsPath = join(root, 'evals', name, 'evals.json');
     const evals = JSON.parse(await readFile(evalsPath, 'utf8'));
     await writeFile(evalsPath, JSON.stringify({ ...evals, skill_name: name }));
     await writeFile(join(root, 'README.md'), `[${name}](skills/${name}/SKILL.md)\n`, { flag: 'a' });
@@ -200,7 +203,7 @@ test('validator keeps all descriptions together under 7,500 characters', async (
 
 test('validator detects duplicate id keys hidden by JSON.parse', async () => {
   const root = await writeValidRepo();
-  await writeFile(join(root, 'skills', 'valid-skill', 'evals', 'evals.json'), `{
+  await writeFile(join(root, 'evals', 'valid-skill', 'evals.json'), `{
     "skill_name": "valid-skill",
     "evals": [{ "id": 1, "id": 2, "prompt": "Do it", "expected_output": "Done", "expectations": ["Done"] }]
   }`);
@@ -210,7 +213,7 @@ test('validator detects duplicate id keys hidden by JSON.parse', async () => {
 
 test('validator fails an eval file the external runners cannot grade or stage', async () => {
   const root = await writeValidRepo();
-  await writeFile(join(root, 'skills', 'valid-skill', 'evals', 'evals.json'), JSON.stringify({
+  await writeFile(join(root, 'evals', 'valid-skill', 'evals.json'), JSON.stringify({
     skill_name: 'valid-skill',
     evals: [
       { id: 1, prompt: 'Do it', expected_output: 'Done', files: [], expectations: ['It is done'] },
@@ -224,7 +227,7 @@ test('validator fails an eval file the external runners cannot grade or stage', 
 
 test('validator accepts SkillEvaluator files beside evals.json and a per-case trajectory_checks list', async () => {
   const root = await writeValidRepo();
-  const evals = join(root, 'skills', 'valid-skill', 'evals');
+  const evals = join(root, 'evals', 'valid-skill');
   await mkdir(join(evals, 'environment', 'fixture', 'project'), { recursive: true });
   await mkdir(join(evals, 'files', 'shared'), { recursive: true });
   await writeFile(join(evals, 'evals.json'), JSON.stringify({
@@ -269,6 +272,101 @@ test('validator syntax-checks repository tools without entering node_modules', a
   assert.equal(label, 'tools/browser-capture/broken.mjs');
   assert.doesNotMatch(label, /\\/);
   assert.ok(nativeStderr.length > 0, 'node --check stderr must remain in the diagnostic');
+});
+
+// Eval sets live in evals/<skill>/ and evals/agents/, never inside what installs or ships.
+const evalSet = (name) => JSON.stringify({
+  skill_name: name,
+  evals: [{ id: 1, prompt: 'Do it', expected_output: 'Done', files: [], assertions: ['It is done'], expectations: ['It is done'] }],
+});
+const layoutFailures = async (root) => (await validateRepository(root)).failures.filter((line) => /evals/.test(line));
+
+test('validator fails a skill that carries evals inside it again, as a folder or a file', async () => {
+  const folder = await writeValidRepo();
+  await mkdir(join(folder, 'skills', 'valid-skill', 'evals'), { recursive: true });
+  await writeFile(join(folder, 'skills', 'valid-skill', 'evals', 'evals.json'), evalSet('valid-skill'));
+  assert.deepEqual(await layoutFailures(folder), [
+    'valid-skill: skills/valid-skill/evals exists; eval sets live in evals/valid-skill/ and are never installed (git mv skills/valid-skill/evals evals/valid-skill, or delete it if it only holds leftovers)',
+  ]);
+
+  const file = await writeValidRepo();
+  await writeFile(join(file, 'skills', 'valid-skill', 'evals'), 'stray\n');
+  assert.equal((await layoutFailures(file)).length, 1);
+});
+
+test('validator requires each skill eval set at evals/<skill>/evals.json', async () => {
+  const root = await writeValidRepo();
+  await rm(join(root, 'evals', 'valid-skill'), { recursive: true });
+  assert.deepEqual(await layoutFailures(root), [
+    'valid-skill: evals/valid-skill/evals.json missing — every skill needs a verification suite',
+  ]);
+});
+
+test('validator reports, without crashing, an eval set or the agents folder that is a file', async () => {
+  const root = await writeValidRepo();
+  await rm(join(root, 'evals', 'valid-skill'), { recursive: true });
+  await writeFile(join(root, 'evals', 'valid-skill'), 'not a folder\n');
+  await mkdir(join(root, 'agents'), { recursive: true });
+  await writeFile(join(root, 'agents', 'valid-agent.md'), '---\nname: valid-agent\ndescription: A valid agent fixture.\n---\n');
+  await writeFile(join(root, 'evals', 'agents'), 'not a folder\n');
+  assert.deepEqual(await layoutFailures(root), [
+    'valid-skill: evals/valid-skill is not a folder; an eval set must be a real folder, not a file or a link',
+    'agents/valid-agent.md: missing its eval set evals/agents/valid-agent.evals.json',
+    'evals/agents: not a folder; the agents\' eval sets must be in a real folder, not a file or a link',
+  ]);
+  const { normalizeRepository } = await import('./normalize-evals.mjs');
+  assert.deepEqual(await normalizeRepository(root, { write: false }), []);
+});
+
+test('validator does not read an eval set through a link, which it could not check', { skip: process.platform === 'win32' }, async () => {
+  const root = await writeValidRepo();
+  const elsewhere = join(root, 'elsewhere');
+  await cp(join(root, 'evals', 'valid-skill'), elsewhere, { recursive: true });
+  await writeFile(join(elsewhere, 'broken.mjs'), 'export const broken = ;\n');
+  await rm(join(root, 'evals', 'valid-skill'), { recursive: true });
+  await symlink(elsewhere, join(root, 'evals', 'valid-skill'), 'dir');
+  assert.deepEqual(await layoutFailures(root), [
+    'valid-skill: evals/valid-skill is not a folder; an eval set must be a real folder, not a file or a link',
+  ]);
+  const { normalizeRepository } = await import('./normalize-evals.mjs');
+  assert.deepEqual(await normalizeRepository(root, { write: false }), []);
+});
+
+test('validator fails an agent eval file left beside the agent, and requires one in evals/agents/', async () => {
+  const root = await writeValidRepo();
+  await mkdir(join(root, 'agents'), { recursive: true });
+  await writeFile(join(root, 'agents', 'valid-agent.md'), '---\nname: valid-agent\ndescription: A valid agent fixture.\n---\n');
+  await writeFile(join(root, 'agents', 'valid-agent.evals.json'), evalSet('valid-agent'));
+  assert.deepEqual(await layoutFailures(root), [
+    'agents/valid-agent.md: missing its eval set evals/agents/valid-agent.evals.json',
+    'agents/valid-agent.evals.json: agent eval sets live in evals/agents/ and are never shipped (git mv agents/valid-agent.evals.json evals/agents/)',
+  ]);
+});
+
+test('validator fails eval sets whose skill or agent is gone, and a skill named like the agents folder', async () => {
+  const root = await writeValidRepo();
+  await mkdir(join(root, 'evals', 'renamed-skill'), { recursive: true });
+  await writeFile(join(root, 'evals', 'renamed-skill', 'evals.json'), evalSet('renamed-skill'));
+  await mkdir(join(root, 'evals', 'agents'), { recursive: true });
+  await writeFile(join(root, 'evals', 'agents', 'gone-agent.evals.json'), evalSet('gone-agent'));
+  await writeFile(join(root, 'evals', 'notes.txt'), 'a file at the top of evals/ is not an eval set\n');
+  assert.deepEqual(await layoutFailures(root), [
+    'evals/renamed-skill: no skill skills/renamed-skill/ for this eval set; move it with its skill or delete it',
+    'evals/agents/gone-agent.evals.json: no agent agents/gone-agent.md for this eval set; move it with its agent or delete it',
+  ]);
+
+  const reserved = await writeValidRepo();
+  await cp(join(reserved, 'skills', 'valid-skill'), join(reserved, 'skills', 'agents'), { recursive: true });
+  const failures = (await validateRepository(reserved)).failures;
+  assert(failures.includes('agents: the name is reserved: evals/agents/ holds the agents\' eval sets'), failures.join('\n'));
+});
+
+test('validator still syntax-checks code inside an eval set', async () => {
+  const root = await writeValidRepo();
+  await mkdir(join(root, 'evals', 'valid-skill', 'environment', 'fixture'), { recursive: true });
+  await writeFile(join(root, 'evals', 'valid-skill', 'environment', 'fixture', 'broken.mjs'), 'export const broken = ;\n');
+  const failures = (await validateRepository(root)).failures;
+  assert(failures.some((line) => line.startsWith('evals/valid-skill/environment/fixture/broken.mjs: node --check')), failures.join('\n'));
 });
 
 test('validator CLI runs when its directory is reached through a symlink', async () => {

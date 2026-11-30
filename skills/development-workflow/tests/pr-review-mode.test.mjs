@@ -42,7 +42,7 @@ const readContract = async () => {
   const [skill, readme, evalDocument] = await Promise.all([
     readFile(join(skillRoot, 'SKILL.md'), 'utf8'),
     readFile(join(repositoryRoot, 'README.md'), 'utf8'),
-    readFile(join(skillRoot, 'evals', 'evals.json'), 'utf8').then(JSON.parse),
+    readFile(join(repositoryRoot, 'evals', 'development-workflow', 'evals.json'), 'utf8').then(JSON.parse),
   ]);
   return {
     skill,

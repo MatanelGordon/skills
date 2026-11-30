@@ -1,6 +1,6 @@
 {
   "name": "@matanelgordon/skills",
-  "version": "1.23.0",
+  "version": "1.23.1",
   "description": "Agent Skills for Claude Code, OpenAI Codex, GitHub Copilot and Tabnine",
   "type": "module",
   "bin": {
@@ -18,7 +18,8 @@
     "validate": "node install/validate.mjs",
     "normalize-evals": "node install/normalize-evals.mjs",
     "test": "node install/run-tests.mjs",
-    "eval": "node install/run-evals.mjs"
+    "eval": "node install/run-evals.mjs",
+    "eval:stage": "node install/stage-evals.mjs"
   },
   "files": [
     "install/",

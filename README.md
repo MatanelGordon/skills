@@ -41,6 +41,9 @@ watches differs, and the installer knows all of them.
 The installer **symlinks** by default. That matters: there is exactly one real
 copy of each skill, here, so a single `git pull` updates every agent at once.
 
+Installed skills carry no eval sets. Those live in [`evals/`](evals/), apart
+from the skills, and are never installed or shipped in the npm package.
+
 ## Quick start
 
 **Interactive.** The installer detects your agents, asks which skills you want,
@@ -345,7 +348,8 @@ only a subagent has: fresh context and a budget it can spend and throw away.
 
 The installer links both into `~/.claude/agents/` when Claude Code is a target.
 They use Claude's subagent format, and other platforms don't read them yet. Each
-has a paired `.evals.json` suite, enforced by `npm run validate`.
+has an eval suite in [`evals/agents/`](evals/agents/), enforced by
+`npm run validate`.
 
 <details>
 <summary>Agents I recommend from upstream</summary>
@@ -408,11 +412,11 @@ npm run validate
 
 These exercise the installer, validator, package contents, and eval harness,
 then check the subtle repository invariants: unbalanced code fences, literal
-escape characters, script syntax, eval schemas, README coverage, aligned
-release metadata, and any current file that still names a skill removed or
-renamed under `skills/` (git history says which; `CHANGELOG.md`, `.plan/` and
-`.adr/` are exempt). CI runs them across Node 18/20/22 on Linux, macOS, and
-Windows.
+escape characters, script syntax, eval schemas, eval sets kept out of the
+skills and the npm package, README coverage, aligned release metadata, and any
+current file that still names a skill removed or renamed under `skills/` (git
+history says which; `CHANGELOG.md`, `.plan/` and `.adr/` are exempt). CI runs
+them across Node 18/20/22 on Linux, macOS, and Windows.
 
 Eval JSON is executable rather than decorative. Provide any candidate and
 judge commands that read a prompt from stdin and write their answer to stdout;
@@ -424,10 +428,27 @@ node install/run-evals.mjs --skill research-first --id 4 \
   --judge codex --judge-arg exec --judge-arg=-
 ```
 
-Every `evals/evals.json` follows [EVALS.md](EVALS.md): one format that this
-runner, [agent-skills-eval](https://github.com/darkrishabh/agent-skills-eval)
-and NVIDIA SkillEvaluator all load as committed, with rules for how many
-cases a skill needs, how big a case may be, where fixtures live and how to
+A skill's eval set lives in `evals/<name>/`, never inside the skill: the
+installer and the npm package deliver the skill folder as it is, and someone
+installing a skill has no use for its fixtures. The external evaluators expect
+the set inside the skill, so stage it first:
+
+```bash
+npm run eval:stage -- research-first   # .tmp/eval/skills/research-first/, with evals/ inside
+```
+
+Point [SkillEvaluator](https://docs.nvidia.com/skills/skillevaluator/) at
+`.tmp/eval/skills/<name>` and
+[agent-skills-eval](https://github.com/darkrishabh/agent-skills-eval) at
+`.tmp/eval/skills --include <name>`: a stage of one skill leaves the others
+from earlier runs in place, and a stage with no name rebuilds the folder with
+every skill (and the agents, in the old `agents/` layout). The staged copy is
+a copy, so stage again after an edit, and is disposable, so write evaluator
+results somewhere else.
+
+Every `evals/<name>/evals.json` follows [EVALS.md](EVALS.md): one format that
+this runner, agent-skills-eval and SkillEvaluator all load, with rules for how
+many cases a skill needs, how big a case may be, where fixtures live and how to
 word an assertion a grader can check. `npm run normalize-evals` rewrites a
 file into that format and is safe to run twice; `npm run validate` fails on
 anything a runner could not load.

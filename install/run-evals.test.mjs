@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { runEvalCases } from './run-evals.mjs';
+import { loadEvalTarget, runEvalCases } from './run-evals.mjs';
 
 const makeTemp = () => mkdtemp(join(tmpdir(), 'skills-eval-runner-test-'));
 
@@ -159,4 +159,23 @@ test('eval runner CLI runs when its directory is reached through a symlink', asy
   const result = spawnSync(process.execPath, [join(linkedInstall, 'run-evals.mjs')], { encoding: 'utf8' });
   assert.equal(result.status, 2, result.stdout + result.stderr);
   assert.match(result.stderr, /Usage: node install\/run-evals\.mjs/);
+});
+
+test('the runner reads the skill from skills/ and its eval set from evals/', async () => {
+  const root = await makeTemp();
+  await mkdir(join(root, 'skills', 'fixture'), { recursive: true });
+  await mkdir(join(root, 'evals', 'fixture'), { recursive: true });
+  await writeFile(join(root, 'skills', 'fixture', 'SKILL.md'), '# Fixture skill\n');
+  await writeFile(join(root, 'evals', 'fixture', 'evals.json'), JSON.stringify(doc));
+  const target = await loadEvalTarget(root, 'fixture');
+  assert.equal(target.skillText, '# Fixture skill\n');
+  assert.deepEqual(target.doc, doc);
+});
+
+test('the runner names the eval set it could not find, and refuses a skill name that is a path', async () => {
+  const root = await makeTemp();
+  await mkdir(join(root, 'skills', 'fixture'), { recursive: true });
+  await writeFile(join(root, 'skills', 'fixture', 'SKILL.md'), '# Fixture skill\n');
+  await assert.rejects(loadEvalTarget(root, 'fixture'), /evals[\\/]fixture[\\/]evals\.json/);
+  await assert.rejects(loadEvalTarget(root, '../fixture'), /not a skill name/);
 });

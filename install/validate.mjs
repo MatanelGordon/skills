@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /** Repository validator: structure, executable syntax, eval schemas, and release docs. */
 import { readdir, readFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { existsSync, lstatSync } from 'node:fs';
 import { extname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { checkRetiredSkills } from './retired-skill-references.mjs';
 import { isEntryPoint } from './entry-point.mjs';
-import { checkRepositoryEvals } from './normalize-evals.mjs';
+import { AGENT_EVALS_FOLDER, checkRepositoryEvals } from './normalize-evals.mjs';
 
 const DEFAULT_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const ALLOWED_KEYS = new Set(['name', 'description', 'license', 'allowed-tools', 'metadata', 'compatibility']);
@@ -33,6 +33,17 @@ function fencesBalanced(text) {
 }
 
 const idKeyCount = (text) => [...text.matchAll(/"id"\s*:/g)].length;
+/** What is at `path` without following a link: null when nothing is, a dangling link included as something. */
+const statsAt = (path) => {
+  try {
+    return lstatSync(path);
+  } catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null;
+    throw error;
+  }
+};
+const occupied = (path) => statsAt(path) !== null;
+const isFolder = (path) => statsAt(path)?.isDirectory() ?? false;
 const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const repositoryPath = (root, path) => relative(root, path).replaceAll('\\', '/');
 const extractFrontmatter = (text) => (
@@ -148,16 +159,29 @@ export async function validateRepository(root = DEFAULT_ROOT) {
     if (platform && !['darwin', 'linux', 'win32'].includes(platform)) fail(dir, `unknown platform '${platform}'`);
 
     await walk(dir, join(skillsRoot, dir));
+    // Eval sets are repository code too: the same syntax checks as when they lived in the skill.
+    const evalsDir = join(root, 'evals', dir);
+    if (isFolder(evalsDir)) await walk(dir, evalsDir);
   }
 
   if (descriptionChars >= DESCRIPTIONS_TOTAL_LIMIT) {
     fail('skills', `descriptions total ${descriptionChars} chars (must stay under ${DESCRIPTIONS_TOTAL_LIMIT}) — a longer skill list gets cut by the agent`);
   }
 
+  // Eval sets live in evals/<skill>/ and evals/agents/, outside everything the installer and
+  // the npm package deliver, and come back into a skill only in a staged copy (npm run eval:stage).
   for (const dir of dirs) {
-    const evalPath = join(skillsRoot, dir, 'evals', 'evals.json');
+    if (dir === AGENT_EVALS_FOLDER) fail(dir, `the name is reserved: evals/${AGENT_EVALS_FOLDER}/ holds the agents' eval sets`);
+    if (occupied(join(skillsRoot, dir, 'evals'))) {
+      fail(dir, `skills/${dir}/evals exists; eval sets live in evals/${dir}/ and are never installed (git mv skills/${dir}/evals evals/${dir}, or delete it if it only holds leftovers)`);
+    }
+    if (occupied(join(root, 'evals', dir)) && !isFolder(join(root, 'evals', dir))) {
+      fail(dir, `evals/${dir} is not a folder; an eval set must be a real folder, not a file or a link`);
+      continue;
+    }
+    const evalPath = join(root, 'evals', dir, 'evals.json');
     if (!existsSync(evalPath)) {
-      fail(dir, 'evals/evals.json missing — every skill needs a verification suite');
+      fail(dir, `evals/${dir}/evals.json missing — every skill needs a verification suite`);
       continue;
     }
     let raw;
@@ -188,6 +212,7 @@ export async function validateRepository(root = DEFAULT_ROOT) {
   }
 
   const agentsRoot = join(root, 'agents');
+  const agentEvalsRoot = join(root, 'evals', AGENT_EVALS_FOLDER);
   let agentCount = 0;
   if (existsSync(agentsRoot)) {
     for (const file of (await readdir(agentsRoot)).filter((name) => name.endsWith('.md'))) {
@@ -203,9 +228,10 @@ export async function validateRepository(root = DEFAULT_ROOT) {
       if (name !== file.replace(/\.md$/, '')) fail(label, `name '${name}' does not match filename`);
       if (!/^description:/m.test(fm)) fail(label, 'missing description');
       if (!fencesBalanced(text)) fail(label, 'unbalanced code fences');
-      const evalPath = join(agentsRoot, file.replace(/\.md$/, '.evals.json'));
+      const evalFile = file.replace(/\.md$/, '.evals.json');
+      const evalPath = join(agentEvalsRoot, evalFile);
       if (!existsSync(evalPath)) {
-        fail(label, 'missing paired .evals.json');
+        fail(label, `missing its eval set evals/${AGENT_EVALS_FOLDER}/${evalFile}`);
       } else {
         try {
           const raw = await readFile(evalPath, 'utf8');
@@ -216,6 +242,28 @@ export async function validateRepository(root = DEFAULT_ROOT) {
           fail(label, `evals JSON invalid — ${error.message}`);
         }
       }
+    }
+    for (const file of (await readdir(agentsRoot)).filter((name) => name.endsWith('.evals.json'))) {
+      fail(`agents/${file}`, `agent eval sets live in evals/${AGENT_EVALS_FOLDER}/ and are never shipped (git mv agents/${file} evals/${AGENT_EVALS_FOLDER}/)`);
+    }
+  }
+
+  // An eval set whose skill or agent was removed or renamed is left behind in evals/.
+  const evalsRoot = join(root, 'evals');
+  if (isFolder(evalsRoot)) {
+    for (const entry of await readdir(evalsRoot, { withFileTypes: true })) {
+      if (entry.isFile() || entry.name === AGENT_EVALS_FOLDER || names.has(entry.name)) continue;
+      fail(`evals/${entry.name}`, `no skill skills/${entry.name}/ for this eval set; move it with its skill or delete it`);
+    }
+  }
+  if (occupied(agentEvalsRoot) && !isFolder(agentEvalsRoot)) {
+    fail(`evals/${AGENT_EVALS_FOLDER}`, 'not a folder; the agents\' eval sets must be in a real folder, not a file or a link');
+  }
+  if (isFolder(agentEvalsRoot)) {
+    for (const file of (await readdir(agentEvalsRoot)).filter((name) => name.endsWith('.evals.json')).sort()) {
+      const agent = file.slice(0, -'.evals.json'.length);
+      if (existsSync(join(agentsRoot, `${agent}.md`))) continue;
+      fail(`evals/${AGENT_EVALS_FOLDER}/${file}`, `no agent agents/${agent}.md for this eval set; move it with its agent or delete it`);
     }
   }
 
@@ -271,7 +319,7 @@ export async function validateRepository(root = DEFAULT_ROOT) {
 
   const installRoot = join(root, 'install');
   if (existsSync(installRoot)) {
-    for (const file of ['install/index.mjs', 'install/validate.mjs', 'install/run-evals.mjs', 'install/entry-point.mjs', 'install/eval-format.mjs', 'install/normalize-evals.mjs']) {
+    for (const file of ['install/index.mjs', 'install/validate.mjs', 'install/run-evals.mjs', 'install/entry-point.mjs', 'install/eval-format.mjs', 'install/normalize-evals.mjs', 'install/stage-evals.mjs']) {
       const path = join(root, file);
       if (!existsSync(path)) {
         fail(file, 'missing');

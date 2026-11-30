@@ -8,15 +8,17 @@ import { fileURLToPath } from 'node:url';
 import { compilePattern } from './score.mjs';
 
 const SKILLS_ROOT = fileURLToPath(new URL('../../skills', import.meta.url));
+// Eval sets live outside the skills, in evals/<skill>/ at the repository root.
+const EVALS_ROOT = fileURLToPath(new URL('../../evals', import.meta.url));
 
 async function datasets() {
   const skills = (await readdir(SKILLS_ROOT, { withFileTypes: true }))
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name);
-  const withEvals = skills.filter((skill) => existsSync(join(SKILLS_ROOT, skill, 'evals', 'evals.json')));
+  const withEvals = skills.filter((skill) => existsSync(join(EVALS_ROOT, skill, 'evals.json')));
   return Promise.all(withEvals.map(async (skill) => ({
     skill,
-    cases: JSON.parse(await readFile(join(SKILLS_ROOT, skill, 'evals', 'evals.json'), 'utf8')).evals,
+    cases: JSON.parse(await readFile(join(EVALS_ROOT, skill, 'evals.json'), 'utf8')).evals,
     skillText: await readFile(join(SKILLS_ROOT, skill, 'SKILL.md'), 'utf8'),
   })));
 }

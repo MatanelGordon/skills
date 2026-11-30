@@ -11,10 +11,11 @@ arms score the same and the result says nothing.
 
 ## How a planted-fact case works
 
-Each of the four skills carries a small repository under
-`skills/<skill>/evals/environment/fixture/project/`. `build.sh` beside it turns
+Each of the four skills' eval sets carries a small repository under
+`evals/<skill>/environment/fixture/project/`. `build.sh` beside it turns
 that tree into a git checkout with fixed commits, the `Dockerfile` runs the
-script into `/srv/<project>`, and `evals/config.yml` starts the agent there.
+script into `/srv/<project>`, and `evals/<skill>/config.yml` starts the agent
+there.
 Both arms get the same image, so every case of the skill runs at the root of a
 real repository.
 
@@ -32,7 +33,7 @@ the fact.
 Patterns are regular expressions that mean the same in Python and JavaScript.
 A leading `(?i)` is allowed; no other inline flag.
 
-`evals/config.yml` also sets `SLASH_COMMAND_TOOL_CHAR_BUDGET`. Claude Code
+`config.yml` also sets `SLASH_COMMAND_TOOL_CHAR_BUDGET`. Claude Code
 drops descriptions from its skill listing once the listing passes a character
 budget, and in the evaluation container the bundled skills use that budget up.
 Without the setting the skill under test is listed by name alone, and "did the
@@ -58,11 +59,11 @@ wrapper that holds the provider settings; substitute your own `skillevaluator`
 invocation.
 
 ```bash
-# 1. Stage the skill text under test next to this branch's cases, keeping the
-#    planted-fact cases only (here adr 5 and 6).
-stage=/tmp/planning-eval/adr
-mkdir -p "$stage" && cp skills/adr/SKILL.md "$stage/" && cp -R skills/adr/evals "$stage/"
-jq '.evals |= map(select(.id == 5 or .id == 6))' skills/adr/evals/evals.json > "$stage/evals/evals.json"
+# 1. Stage the skill with its eval set (.tmp/eval/skills/adr/, the layout
+#    SkillEvaluator reads), keeping the planted-fact cases only (here adr 5 and 6).
+npm run eval:stage -- adr
+stage=.tmp/eval/skills/adr
+jq '.evals |= map(select(.id == 5 or .id == 6))' evals/adr/evals.json > "$stage/evals/evals.json"
 
 # 2. Both arms, three attempts each.
 se.sh tier3 evaluate "$stage" --agents claude-code --agent-model claude-code=<model> \
@@ -80,21 +81,21 @@ Code load the skill itself, and run the with-skill arm alone.
 
 ```bash
 jq '.evals |= (map(select(.id == 5 or .id == 6)) | map(.prompt = "/adr " + .prompt))' \
-  skills/adr/evals/evals.json > "$stage/evals/evals.json"
+  evals/adr/evals.json > "$stage/evals/evals.json"
 se.sh tier3 evaluate "$stage" ... --skip-baseline
 ```
 
 Never commit a prompt that names the skill: the baseline arm cannot follow it.
 This is a measuring device for a staged copy.
 
-To compare two versions of a skill, stage each `SKILL.md` with the same
-`evals/` and run the with-skill arm for both.
+To compare two versions of a skill, stage it, copy the staged folder, put the
+other `SKILL.md` in the copy, and run the with-skill arm for both.
 
 To score a finished run against newer checks, without paying for the agent
 again:
 
 ```bash
-node tools/planning-eval/score.mjs <run-dir> --cases skills/adr/evals/evals.json
+node tools/planning-eval/score.mjs <run-dir> --cases evals/adr/evals.json
 ```
 
 `--json` prints every attempt with each check's result.

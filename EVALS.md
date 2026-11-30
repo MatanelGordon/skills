@@ -1,20 +1,42 @@
 # Eval format standard
 
-How to write `skills/<name>/evals/evals.json` so that the same committed file
-loads and grades in all three runners, and so that its results mean something.
-`npm run normalize-evals` rewrites a file into this format and
+How to write a skill's eval set, `evals/<name>/evals.json`, so that the same
+committed file loads and grades in all three runners, and so that its results
+mean something. `npm run normalize-evals` rewrites a file into this format and
 `npm run validate` enforces it.
 
 If you only read one section, read [The format](#the-format) and
 [Assertions](#assertions).
 
+## Where eval sets live
+
+A skill's eval set is in `evals/<name>/` at the root of this repository, not in
+the skill: the installer and the npm package deliver `skills/<name>/` as it is,
+so an eval set inside it would reach every user. An agent's is
+`evals/agents/<name>.evals.json`.
+
+The external runners expect the set inside the skill, at `<skill>/evals/`.
+`npm run eval:stage -- <name>` builds that layout: `.tmp/eval/skills/<name>/` is
+the skill with `evals/<name>/` copied in as `evals/` (git-ignored, rebuilt on
+every run, copied rather than linked; a staged copy is disposable, so write
+evaluator results elsewhere). With no name it rebuilds `.tmp/eval/` with every
+skill and agent; agents are staged in the old `agents/` layout for tools that
+read it, though neither external evaluator loads agents. Paths inside a set are written for that layout, so in this file
+`evals/...` means `evals/<name>/...` in the repository and `<skill>/evals/...`
+in a staged copy.
+
+`npm run validate` fails if an `evals` folder is back inside a skill or an
+`.evals.json` file beside an agent, and if a set in `evals/` has no skill or
+agent of that name, as after a removal or a rename. A package test fails if the
+npm package would ship any eval file.
+
 ## Who reads the file
 
 | Runner | Grades | `files` are read relative to | What the grader sees |
 | --- | --- | --- | --- |
-| Repo runner (`install/run-evals.mjs`), and the skill-creator schema | `expectations` | the skill folder | the candidate's reply |
-| agent-skills-eval | `assertions` (falls back to the one `expected_output` line) | the skill folder | one reply, no tools, no workspace |
-| SkillEvaluator Tier 3 | `assertions` (as `behavior_check`), plus `expected_output` | `evals/`, but a leading `evals/` is accepted | the whole run: messages, tool calls, results, final reply |
+| Repo runner (`install/run-evals.mjs`), and the skill-creator schema | `expectations` | the skill folder (the runner passes the paths, not the files) | the candidate's reply |
+| agent-skills-eval, on a staged copy | `assertions` (falls back to the one `expected_output` line) | the skill folder | one reply, no tools, no workspace |
+| SkillEvaluator Tier 3, on a staged copy | `assertions` (as `behavior_check`), plus `expected_output` | `evals/`, but a leading `evals/` is accepted | the whole run: messages, tool calls, results, final reply |
 
 No runner reads both `assertions` and `expectations`, so a case carries both,
 with identical content. That is the only duplication the format needs.
@@ -60,7 +82,7 @@ with identical content. That is the only duplication the format needs.
 Keys appear in the order of this table. Two-space indent, UTF-8, one trailing
 newline. Fields not listed here are kept as they are.
 
-`agents/<name>.evals.json` uses the same case shape under a top-level
+`evals/agents/<name>.evals.json` uses the same case shape under a top-level
 `agent_name`. Only the repo's validator reads those files.
 
 `npm run normalize-evals` fills in whichever of `assertions` and
@@ -83,13 +105,17 @@ case, and fewer than 2 or more than 5 assertions in a case.
 ```
 skills/build-log-triage/
   SKILL.md
-  evals/
-    evals.json
-    files/
-      1/build-log.txt
-      3/package.json
-      3/src/price.ts
+evals/build-log-triage/
+  evals.json
+  files/
+    1/build-log.txt
+    3/package.json
+    3/src/price.ts
 ```
+
+Staged with `npm run eval:stage -- build-log-triage`, the same files sit at
+`.tmp/eval/skills/build-log-triage/evals/evals.json`,
+`.tmp/eval/skills/build-log-triage/evals/files/1/build-log.txt` and so on.
 
 A second positive case, with a small project as its fixture:
 
@@ -126,7 +152,7 @@ The negative case for the same skill:
 }
 ```
 
-What each runner does with case 1:
+What each runner does with case 1 (the two external tools on a staged copy):
 
 - **Repo runner:** sends the prompt and the list `["evals/files/1/build-log.txt"]`
   to the candidate command, then the reply and `expectations` to the judge.
@@ -224,13 +250,16 @@ If a case cannot be made this small, split it.
 
 ## Fixtures
 
-- Fixture files live under `evals/files/<case id>/`, laid out as the case's
-  project would be: `evals/files/3/src/price.ts`. A file shared by several
-  cases goes under `evals/files/shared/`.
-- `files` lists each one as a path from the skill folder:
+- Fixture files live under `evals/<name>/files/<case id>/` in the repository
+  (`evals/files/<case id>/` in a staged copy), laid out as the case's project
+  would be: `evals/files/3/src/price.ts`. A file shared by several cases goes
+  under `evals/files/shared/`.
+- `files` lists each one as a path from the skill folder of a staged copy:
   `"evals/files/3/src/price.ts"`. This is the one spelling both external tools
-  resolve. SkillEvaluator's documentation says "relative to `evals/`", but its
-  code strips a leading `evals/`, so the skill-root path works in both.
+  resolve, and the repo's checks read it as
+  `evals/<name>/files/3/src/price.ts`. SkillEvaluator's documentation says
+  "relative to `evals/`", but its code strips a leading `evals/`, so the
+  skill-root path works in both.
 - **`files` is always present,** `[]` when empty. If the key is missing,
   SkillEvaluator copies every file under `evals/files/` into the case.
 - **Never** inline text, a `{path, content}` object, a folder, a path outside
@@ -248,12 +277,13 @@ If a case cannot be made this small, split it.
   `*.pyc`, `node_modules/`, `__pycache__/`, `.plan` and `*-workspace/`. Git
   leaves such a file out without a word, the local checks still pass, and CI
   reports the fixture missing. Name a log `build-log.txt`. Check with
-  `git status --short --ignored skills/<name>/evals`.
-- **The repo treats everything under `skills/` as code.** `npm test` runs any
-  `*.test.mjs` it finds, and `npm run validate` syntax-checks every `.js`,
-  `.mjs`, `.py` and `.sh` and the code fences of every `.md`. A fixture that is
-  a test file, or is broken on purpose, gets `.txt` added to its name
-  (`cart.test.mjs.txt`), and the prompt says so.
+  `git status --short --ignored evals/<name>`.
+- **The repo treats eval sets as code.** `npm run validate` syntax-checks every
+  `.js`, `.mjs`, `.py` and `.sh` in a set and the code fences of every `.md`,
+  as it does for skills, and a fixture named like a test (`*.test.mjs`) would
+  run as one in a staged copy. A fixture that is a test file, or is broken on
+  purpose, gets `.txt` added to its name (`cart.test.mjs.txt`), and the prompt
+  says so.
 - No secrets, tokens or real people's details, even as props.
 - `tier3 validate` does **not** check that `files` resolve. Only an evaluation
   run does, and it stops there. `npm run validate` checks it for you.
@@ -265,7 +295,8 @@ procps ripgrep`. It has no Node, no browser and no compiler.
 
 - **Prefer a case that needs nothing more.** Ask for the code and its test,
   graded by reading them, instead of asking the agent to install and run.
-- **If a case does need a tool, declare it in `evals/environment/Dockerfile`.**
+- **If a case does need a tool, declare it in `evals/environment/Dockerfile`**
+  (`evals/<name>/environment/Dockerfile` in the repository).
   SkillEvaluator builds that file for both arms.
 - **Do not use `scripts/apt-packages.txt` for this.** SkillEvaluator's own
   error message suggests it, but it collects that file only from the staged
@@ -276,7 +307,7 @@ procps ripgrep`. It has no Node, no browser and no compiler.
   does not spend its time looking.
 
 ```dockerfile
-# skills/<name>/evals/environment/Dockerfile
+# evals/<name>/environment/Dockerfile
 # The default eval image plus Node.js, for cases <ids>.
 FROM python:3.12-slim
 
@@ -295,7 +326,8 @@ installed on top with `pip`, and the agent's setup expects `procps`.
 ## Files beside evals.json
 
 Some skills need more than the case list. These are allowed, and
-`npm run normalize-evals` and `npm run validate` leave them as they are:
+`npm run normalize-evals` and `npm run validate` leave them as they are. Paths
+are as staged; in the repository, `evals/` is `evals/<name>/`:
 
 | File | Read by | What it is for |
 | --- | --- | --- |
@@ -396,9 +428,13 @@ npm run normalize-evals            # rewrite every evals.json into this format
 npm run validate                   # fails on a format error, warns on count
 node install/normalize-evals.mjs --check   # exits 1 if a file would change; writes nothing
 
-skillevaluator tier3 validate skills/<name> --strict
-npx agent-skills-eval skills --include <name> --baseline --target <model> --judge <model>
+npm run eval:stage -- <name>       # .tmp/eval/skills/<name>/: the skill with its eval set inside
+skillevaluator tier3 validate .tmp/eval/skills/<name> --strict
+npx agent-skills-eval .tmp/eval/skills --include <name> --baseline --target <model> --judge <model>
 ```
+
+Stage again after editing a skill or its eval set: the staged copy is a copy,
+not a link.
 
 `npm run validate` is the check that a fixture path resolves. Neither external
 tool checks that before it runs.

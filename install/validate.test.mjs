@@ -302,6 +302,21 @@ test('validator requires each skill eval set at evals/<skill>/evals.json', async
   ]);
 });
 
+test('validator reports, without crashing, an eval set or the agents folder that is a file', async () => {
+  const root = await writeValidRepo();
+  await rm(join(root, 'evals', 'valid-skill'), { recursive: true });
+  await writeFile(join(root, 'evals', 'valid-skill'), 'not a folder\n');
+  await mkdir(join(root, 'agents'), { recursive: true });
+  await writeFile(join(root, 'agents', 'valid-agent.md'), '---\nname: valid-agent\ndescription: A valid agent fixture.\n---\n');
+  await writeFile(join(root, 'evals', 'agents'), 'not a folder\n');
+  assert.deepEqual(await layoutFailures(root), [
+    'valid-skill: evals/valid-skill/evals.json missing — every skill needs a verification suite',
+    'agents/valid-agent.md: missing its eval set evals/agents/valid-agent.evals.json',
+  ]);
+  const { normalizeRepository } = await import('./normalize-evals.mjs');
+  assert.deepEqual(await normalizeRepository(root, { write: false }), []);
+});
+
 test('validator fails an agent eval file left beside the agent, and requires one in evals/agents/', async () => {
   const root = await writeValidRepo();
   await mkdir(join(root, 'agents'), { recursive: true });

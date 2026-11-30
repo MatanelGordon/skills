@@ -33,16 +33,17 @@ function fencesBalanced(text) {
 }
 
 const idKeyCount = (text) => [...text.matchAll(/"id"\s*:/g)].length;
-/** True when anything is at `path`, a dangling link included. */
-const occupied = (path) => {
+/** What is at `path` without following a link: null when nothing is, a dangling link included as something. */
+const statsAt = (path) => {
   try {
-    lstatSync(path);
-    return true;
+    return lstatSync(path);
   } catch (error) {
-    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return false;
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null;
     throw error;
   }
 };
+const occupied = (path) => statsAt(path) !== null;
+const isFolder = (path) => statsAt(path)?.isDirectory() ?? false;
 const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const repositoryPath = (root, path) => relative(root, path).replaceAll('\\', '/');
 const extractFrontmatter = (text) => (
@@ -160,7 +161,7 @@ export async function validateRepository(root = DEFAULT_ROOT) {
     await walk(dir, join(skillsRoot, dir));
     // Eval sets are repository code too: the same syntax checks as when they lived in the skill.
     const evalsDir = join(root, 'evals', dir);
-    if (existsSync(evalsDir)) await walk(dir, evalsDir);
+    if (isFolder(evalsDir)) await walk(dir, evalsDir);
   }
 
   if (descriptionChars >= DESCRIPTIONS_TOTAL_LIMIT) {
@@ -245,13 +246,13 @@ export async function validateRepository(root = DEFAULT_ROOT) {
 
   // An eval set whose skill or agent was removed or renamed is left behind in evals/.
   const evalsRoot = join(root, 'evals');
-  if (existsSync(evalsRoot)) {
+  if (isFolder(evalsRoot)) {
     for (const entry of await readdir(evalsRoot, { withFileTypes: true })) {
       if (entry.isFile() || entry.name === AGENT_EVALS_FOLDER || names.has(entry.name)) continue;
       fail(`evals/${entry.name}`, `no skill skills/${entry.name}/ for this eval set; move it with its skill or delete it`);
     }
   }
-  if (existsSync(agentEvalsRoot)) {
+  if (isFolder(agentEvalsRoot)) {
     for (const file of (await readdir(agentEvalsRoot)).filter((name) => name.endsWith('.evals.json')).sort()) {
       const agent = file.slice(0, -'.evals.json'.length);
       if (existsSync(join(agentsRoot, `${agent}.md`))) continue;

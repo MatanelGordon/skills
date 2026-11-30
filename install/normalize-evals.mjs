@@ -114,7 +114,7 @@ export async function findEvalFiles(root) {
   }
 
   const agentsRoot = join(root, 'evals', AGENT_EVALS_FOLDER);
-  const agentNames = (await exists(agentsRoot))
+  const agentNames = lstatOrNull(agentsRoot)?.isDirectory()
     ? (await readdir(agentsRoot)).filter((name) => name.endsWith('.evals.json')).sort()
     : [];
   const agentFiles = agentNames.map((name) => ({

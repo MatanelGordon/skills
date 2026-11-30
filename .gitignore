@@ -6,5 +6,6 @@ __pycache__/
 .plan
 # Local evaluation sandboxes are disposable and must never become skill packages.
 *-workspace/
-# Staged copies of skills with their eval sets (npm run eval:stage).
-.tmp/
+# Staged copies of skills with their eval sets (npm run eval:stage). Root only:
+# a .tmp/ folder inside a fixture must still be committed.
+/.tmp/

@@ -18,8 +18,10 @@ so an eval set inside it would reach every user. An agent's is
 The external runners expect the set inside the skill, at `<skill>/evals/`.
 `npm run eval:stage -- <name>` builds that layout: `.tmp/eval/skills/<name>/` is
 the skill with `evals/<name>/` copied in as `evals/` (git-ignored, rebuilt on
-every run, copied rather than linked). With no name it stages every skill and
-agent. Paths inside a set are written for that layout, so in this file
+every run, copied rather than linked; a staged copy is disposable, so write
+evaluator results elsewhere). With no name it rebuilds `.tmp/eval/` with every
+skill and agent; agents are staged in the old `agents/` layout for tools that
+read it, though neither external evaluator loads agents. Paths inside a set are written for that layout, so in this file
 `evals/...` means `evals/<name>/...` in the repository and `<skill>/evals/...`
 in a staged copy.
 
@@ -254,8 +256,10 @@ If a case cannot be made this small, split it.
   under `evals/files/shared/`.
 - `files` lists each one as a path from the skill folder of a staged copy:
   `"evals/files/3/src/price.ts"`. This is the one spelling both external tools
-  resolve, and the repo's checks read it as `evals/<name>/files/3/src/price.ts`. SkillEvaluator's documentation says "relative to `evals/`", but its
-  code strips a leading `evals/`, so the skill-root path works in both.
+  resolve, and the repo's checks read it as
+  `evals/<name>/files/3/src/price.ts`. SkillEvaluator's documentation says
+  "relative to `evals/`", but its code strips a leading `evals/`, so the
+  skill-root path works in both.
 - **`files` is always present,** `[]` when empty. If the key is missing,
   SkillEvaluator copies every file under `evals/files/` into the case.
 - **Never** inline text, a `{path, content}` object, a folder, a path outside
@@ -291,7 +295,8 @@ procps ripgrep`. It has no Node, no browser and no compiler.
 
 - **Prefer a case that needs nothing more.** Ask for the code and its test,
   graded by reading them, instead of asking the agent to install and run.
-- **If a case does need a tool, declare it in `evals/environment/Dockerfile`.**
+- **If a case does need a tool, declare it in `evals/environment/Dockerfile`**
+  (`evals/<name>/environment/Dockerfile` in the repository).
   SkillEvaluator builds that file for both arms.
 - **Do not use `scripts/apt-packages.txt` for this.** SkillEvaluator's own
   error message suggests it, but it collects that file only from the staged

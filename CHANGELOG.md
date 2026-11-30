@@ -3,18 +3,21 @@
 ## 1.23.1 — 2026-11-30
 
 - **Eval sets moved out of the skills, into `evals/` at the repository root.**
-  Every skill shipped its eval set inside it, so the installer and the npm
-  package delivered 344 eval files (695 KB, whole fake projects among them) to
-  everyone who installed a skill. Each skill's eval set is now at
-  `evals/<name>/` and each agent's at `evals/agents/<name>.evals.json`, moved
-  with `git mv`, with not one byte changed. A copy install of every skill drops
-  from 452 files (1.67 MB) to 108 (0.98 MB); the npm package from 495 files
-  (2.02 MB unpacked) to 151 (1.35 MB).
+  Every skill shipped its eval set inside it, so the installer delivered 344
+  eval files (695 KB, whole fake projects among them) to everyone who installed
+  a skill, and the npm package 346 (the agents' two as well). Each skill's eval
+  set is now at `evals/<name>/` and each agent's at
+  `evals/agents/<name>.evals.json`, moved with `git mv`, with not one byte
+  changed. A copy install of every skill and agent drops from 452 files
+  (1.67 MB) to 108 (0.98 MB); the npm package from 495 files (2.02 MB unpacked)
+  to 151 (1.35 MB).
 - **`npm run eval:stage -- [name...]`** rebuilds the layout the external
   evaluators read: `.tmp/eval/skills/<name>/` is the skill with its eval set
   copied back in as `evals/`, byte for byte what the skill folder held before
   this change, so `files` paths in the cases are unchanged. With no name it
-  stages every skill and agent. `.tmp/` is git-ignored.
+  stages every skill and agent. It builds in a partial folder and moves the
+  result into place only when every copy succeeded, and copies a link as what
+  it points at. `/.tmp/` is git-ignored.
 - `npm run validate`, `npm run normalize-evals` and `npm run eval` read the new
   layout directly. Validate now fails if an eval set is back inside a skill or
   beside an agent, if a set in `evals/` has no skill or agent of that name (left

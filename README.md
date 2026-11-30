@@ -415,8 +415,8 @@ then check the subtle repository invariants: unbalanced code fences, literal
 escape characters, script syntax, eval schemas, eval sets kept out of the
 skills and the npm package, README coverage, aligned release metadata, and any
 current file that still names a skill removed or renamed under `skills/` (git
-history says which; `CHANGELOG.md`, `.plan/` and `.adr/` are exempt). CI runs them across Node 18/20/22 on Linux, macOS, and
-Windows.
+history says which; `CHANGELOG.md`, `.plan/` and `.adr/` are exempt). CI runs
+them across Node 18/20/22 on Linux, macOS, and Windows.
 
 Eval JSON is executable rather than decorative. Provide any candidate and
 judge commands that read a prompt from stdin and write their answer to stdout;
@@ -440,8 +440,11 @@ npm run eval:stage -- research-first   # .tmp/eval/skills/research-first/, with 
 Point [SkillEvaluator](https://docs.nvidia.com/skills/skillevaluator/) at
 `.tmp/eval/skills/<name>` and
 [agent-skills-eval](https://github.com/darkrishabh/agent-skills-eval) at
-`.tmp/eval/skills`. With no name, every skill and agent is staged. The staged
-copy is a copy, so stage again after an edit.
+`.tmp/eval/skills --include <name>`: a stage of one skill leaves the others
+from earlier runs in place, and a stage with no name rebuilds the folder with
+every skill (and the agents, in the old `agents/` layout). The staged copy is
+a copy, so stage again after an edit, and is disposable, so write evaluator
+results somewhere else.
 
 Every `evals/<name>/evals.json` follows [EVALS.md](EVALS.md): one format that
 this runner, agent-skills-eval and SkillEvaluator all load, with rules for how

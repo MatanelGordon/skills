@@ -489,24 +489,44 @@ test('the default live-smoke manifest is found in a staged copy first, then in t
   ));
 });
 
-test('verify-live-smoke reads the repository scenario by default, and an installed copy says where it is', async (context) => {
+test('verify-live-smoke finds the scenario in the repository, a symlinked install and a staged copy; an installed copy says where it is', async (context) => {
   const directory = await mkdtemp(join(tmpdir(), 'council-live-smoke-'));
   context.after(() => rm(directory, { recursive: true, force: true }));
   const ledgerPath = join(directory, 'ledger.json');
   await writeFile(ledgerPath, JSON.stringify({ decisionBrief: 'not the manifest brief' }));
+  const skillDir = fileURLToPath(new URL('..', import.meta.url));
+  const scenario = fileURLToPath(new URL('../../../evals/council/live-smoke.json', import.meta.url));
+  const verify = (skillRoot, ...manifest) => spawnSync(
+    process.execPath,
+    [join(skillRoot, 'scripts', 'council-protocol.mjs'), 'verify-live-smoke', ledgerPath, ...manifest],
+    { encoding: 'utf8' },
+  );
 
-  const script = fileURLToPath(new URL('../scripts/council-protocol.mjs', import.meta.url));
-  const inRepository = spawnSync(process.execPath, [script, 'verify-live-smoke', ledgerPath], { encoding: 'utf8' });
-  assert.equal(inRepository.stderr, '');
-  assert.equal(inRepository.status, 1, inRepository.stdout);
-  assert.equal(JSON.parse(inRepository.stdout).ok, false);
+  const explicit = verify(skillDir, scenario);
+  assert.equal(explicit.stderr, '');
+  assert.equal(explicit.status, 1, explicit.stdout);
+  const emptyManifest = join(directory, 'empty.json');
+  await writeFile(emptyManifest, '{}');
+  assert.notEqual(verify(skillDir, emptyManifest).stdout, explicit.stdout, 'the verdict depends on which scenario is read');
 
-  const installed = join(directory, 'council');
-  await mkdir(installed);
+  assert.equal(verify(skillDir).stdout, explicit.stdout, 'a repository checkout reads evals/council/live-smoke.json');
+
+  const linked = join(directory, 'linked', 'council');
+  await mkdir(dirname(linked));
+  await symlink(skillDir, linked, process.platform === 'win32' ? 'junction' : 'dir');
+  assert.equal(verify(linked).stdout, explicit.stdout, 'a symlinked install runs inside the checkout');
+
+  const stagedCopy = join(directory, 'staged', 'council');
+  await cp(skillDir, stagedCopy, { recursive: true });
+  await mkdir(join(stagedCopy, 'evals'));
+  await cp(scenario, join(stagedCopy, 'evals', 'live-smoke.json'));
+  assert.equal(verify(stagedCopy).stdout, explicit.stdout, 'a staged copy reads ../evals/live-smoke.json');
+
+  const installed = join(directory, 'installed', 'council');
   for (const folder of ['scripts', 'references']) {
-    await cp(fileURLToPath(new URL(`../${folder}`, import.meta.url)), join(installed, folder), { recursive: true });
+    await cp(join(skillDir, folder), join(installed, folder), { recursive: true });
   }
-  const copy = spawnSync(process.execPath, [join(installed, 'scripts', 'council-protocol.mjs'), 'verify-live-smoke', ledgerPath], { encoding: 'utf8' });
+  const copy = verify(installed);
   assert.equal(copy.status, 1, copy.stdout + copy.stderr);
   assert.match(copy.stderr, /^USAGE: No manifest given/u);
   assert.match(copy.stderr, /evals\/council\/live-smoke\.json/u);

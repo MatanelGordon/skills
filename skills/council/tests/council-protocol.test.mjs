@@ -492,10 +492,12 @@ test('the default live-smoke manifest is found in a staged copy first, then in t
 test('verify-live-smoke finds the scenario in the repository, a symlinked install and a staged copy; an installed copy says where it is', async (context) => {
   const directory = await mkdtemp(join(tmpdir(), 'council-live-smoke-'));
   context.after(() => rm(directory, { recursive: true, force: true }));
-  const ledgerPath = join(directory, 'ledger.json');
-  await writeFile(ledgerPath, JSON.stringify({ decisionBrief: 'not the manifest brief' }));
   const skillDir = fileURLToPath(new URL('..', import.meta.url));
   const scenario = fileURLToPath(new URL('../../../evals/council/live-smoke.json', import.meta.url));
+  const manifest = JSON.parse(await readFile(scenario, 'utf8'));
+  // The ledger carries the scenario's own brief, so only the right scenario passes the brief check.
+  const ledgerPath = join(directory, 'ledger.json');
+  await writeFile(ledgerPath, JSON.stringify({ decisionBrief: manifest.decisionBrief }));
   const verify = (skillRoot, ...manifest) => spawnSync(
     process.execPath,
     [join(skillRoot, 'scripts', 'council-protocol.mjs'), 'verify-live-smoke', ledgerPath, ...manifest],
@@ -505,9 +507,11 @@ test('verify-live-smoke finds the scenario in the repository, a symlinked instal
   const explicit = verify(skillDir, scenario);
   assert.equal(explicit.stderr, '');
   assert.equal(explicit.status, 1, explicit.stdout);
-  const emptyManifest = join(directory, 'empty.json');
-  await writeFile(emptyManifest, '{}');
-  assert.notEqual(verify(skillDir, emptyManifest).stdout, explicit.stdout, 'the verdict depends on which scenario is read');
+  const otherScenario = join(directory, 'other.json');
+  await writeFile(otherScenario, JSON.stringify({ ...manifest, decisionBrief: `${manifest.decisionBrief} (an older copy)` }));
+  const other = verify(skillDir, otherScenario);
+  assert.equal(other.stderr, '');
+  assert.notEqual(other.stdout, explicit.stdout, 'a scenario with another brief gives another verdict');
 
   assert.equal(verify(skillDir).stdout, explicit.stdout, 'a repository checkout reads evals/council/live-smoke.json');
 

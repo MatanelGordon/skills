@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -561,6 +561,20 @@ export function validateLiveSmokeLedger(ledger, manifest, { personaBlocks } = {}
   return { ok: errors.length === 0, errors };
 }
 
+// The live-smoke scenario is release-validation material kept with council's eval set, which is
+// never installed: at ../evals/ in a staged copy (npm run eval:stage -- council), and at
+// evals/council/ in the skills repository, which a symlinked install also reaches.
+const LIVE_SMOKE_MANIFESTS = Object.freeze(['../evals/live-smoke.json', '../../../evals/council/live-smoke.json']);
+
+export function defaultLiveSmokeManifest(moduleUrl = import.meta.url, exists = existsSync) {
+  const candidates = LIVE_SMOKE_MANIFESTS.map((path) => fileURLToPath(new URL(path, moduleUrl)));
+  const found = candidates.find((path) => exists(path));
+  if (found) return found;
+  throw new CouncilProtocolError('USAGE', `No manifest given, and none at ${candidates.join(' or ')}. `
+    + 'The scenario lives in the skills repository at evals/council/live-smoke.json and is not installed with the skill: '
+    + 'pass its path as the third argument, or run this script from a checkout or a staged copy (npm run eval:stage -- council).');
+}
+
 async function readJson(path) {
   return JSON.parse(await readFile(resolve(path), 'utf8'));
 }
@@ -582,10 +596,10 @@ async function runCli(args) {
   else if (command === 'prepare-round-two') output = buildRoundTwoPrompts(input);
   else if (command === 'audit-evidence') output = auditNumericEvidence(input.argument);
   else if (command === 'verify-live-smoke') {
-    const defaultManifest = fileURLToPath(new URL('../evals/live-smoke.json', import.meta.url));
     const personasPath = fileURLToPath(new URL('../references/personas.md', import.meta.url));
     const personaBlocks = extractPersonaBlocks(await readFile(personasPath, 'utf8'));
-    output = validateLiveSmokeLedger(input, await readJson(optionalManifestPath ?? defaultManifest), { personaBlocks });
+    const manifest = await readJson(optionalManifestPath ?? defaultLiveSmokeManifest());
+    output = validateLiveSmokeLedger(input, manifest, { personaBlocks });
     if (!output.ok) process.exitCode = 1;
   } else {
     throw new CouncilProtocolError('USAGE', `Unknown command '${command}'.`);

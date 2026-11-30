@@ -2,7 +2,7 @@
 
 Use this only when validating a Council release in a host that can spawn genuinely isolated sub-agents. It is opt-in because it consumes several model calls and cannot run inside local Node tests. The local suite already covers protocol mechanics; this smoke covers host isolation and real prompt propagation.
 
-The scenario is `../evals/live-smoke.json`. Keep every generated artifact in an isolated temporary directory outside the repository.
+The scenario is `evals/council/live-smoke.json` in the skills repository. It belongs to the skill's eval set, so it is not installed with the skill: run the helper from a checkout (a symlinked install is one), from a staged copy (`npm run eval:stage -- council`, where it is at `../evals/live-smoke.json`), or pass the scenario's path as the last argument. Keep every generated artifact in an isolated temporary directory outside the repository.
 
 ## Run
 
@@ -15,7 +15,7 @@ The scenario is `../evals/live-smoke.json`. Keep every generated artifact in an 
 7. Write the ledger shape below and verify it. A nonzero exit is a failed smoke.
 
 ```bash
-node <council-skill-dir>/scripts/council-protocol.mjs verify-live-smoke /absolute/path/to/ledger.json
+node <council-skill-dir>/scripts/council-protocol.mjs verify-live-smoke /absolute/path/to/ledger.json [/path/to/live-smoke.json]
 ```
 
 ## Ledger contract

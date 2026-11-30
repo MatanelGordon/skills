@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import {
   ANTI_CONFORMITY,
@@ -17,6 +17,7 @@ import {
   buildRoundOnePrompt,
   buildRoundTwoPrompts,
   classifyRoundOne,
+  defaultLiveSmokeManifest,
   extractPersonaBlocks,
   parseMemberResponse,
   routeCouncil,
@@ -467,4 +468,46 @@ test('CLI runs when the skill directory is reached through a symlink', async (co
   const usage = spawnSync(process.execPath, [join(linkedSkill, 'scripts', 'council-protocol.mjs')], { encoding: 'utf8' });
   assert.equal(usage.status, 1, usage.stdout + usage.stderr);
   assert.match(usage.stderr, /^USAGE: Usage: council-protocol\.mjs/u);
+});
+
+// The live-smoke scenario is release-validation material and lives with council's eval set,
+// which is never installed: evals/council/ in the skills repository, evals/ in a staged copy.
+test('the default live-smoke manifest is found in a staged copy first, then in the skills repository', () => {
+  const base = join(tmpdir(), 'council-layouts');
+  const moduleUrl = pathToFileURL(join(base, 'skills', 'council', 'scripts', 'council-protocol.mjs')).href;
+  const staged = join(base, 'skills', 'council', 'evals', 'live-smoke.json');
+  const repository = join(base, 'evals', 'council', 'live-smoke.json');
+  const only = (...present) => (path) => present.includes(path);
+  assert.equal(defaultLiveSmokeManifest(moduleUrl, only(staged)), staged);
+  assert.equal(defaultLiveSmokeManifest(moduleUrl, only(repository)), repository);
+  assert.equal(defaultLiveSmokeManifest(moduleUrl, only(staged, repository)), staged);
+  assert.throws(() => defaultLiveSmokeManifest(moduleUrl, only()), (error) => (
+    error instanceof CouncilProtocolError
+      && error.code === 'USAGE'
+      && error.message.includes('evals/council/live-smoke.json')
+      && error.message.includes('npm run eval:stage -- council')
+  ));
+});
+
+test('verify-live-smoke reads the repository scenario by default, and an installed copy says where it is', async (context) => {
+  const directory = await mkdtemp(join(tmpdir(), 'council-live-smoke-'));
+  context.after(() => rm(directory, { recursive: true, force: true }));
+  const ledgerPath = join(directory, 'ledger.json');
+  await writeFile(ledgerPath, JSON.stringify({ decisionBrief: 'not the manifest brief' }));
+
+  const script = fileURLToPath(new URL('../scripts/council-protocol.mjs', import.meta.url));
+  const inRepository = spawnSync(process.execPath, [script, 'verify-live-smoke', ledgerPath], { encoding: 'utf8' });
+  assert.equal(inRepository.stderr, '');
+  assert.equal(inRepository.status, 1, inRepository.stdout);
+  assert.equal(JSON.parse(inRepository.stdout).ok, false);
+
+  const installed = join(directory, 'council');
+  await mkdir(installed);
+  for (const folder of ['scripts', 'references']) {
+    await cp(fileURLToPath(new URL(`../${folder}`, import.meta.url)), join(installed, folder), { recursive: true });
+  }
+  const copy = spawnSync(process.execPath, [join(installed, 'scripts', 'council-protocol.mjs'), 'verify-live-smoke', ledgerPath], { encoding: 'utf8' });
+  assert.equal(copy.status, 1, copy.stdout + copy.stderr);
+  assert.match(copy.stderr, /^USAGE: No manifest given/u);
+  assert.match(copy.stderr, /evals\/council\/live-smoke\.json/u);
 });

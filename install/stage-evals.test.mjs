@@ -234,6 +234,8 @@ test('a failure while moving the new copy into place puts the old one back', unr
   const root = await writeRepo();
   await stageEvals({ root });
   const before = await files(join(root, '.tmp'));
+  // The new copy differs from the staged one, so a stage that is not undone shows.
+  await put(root, 'evals/beta/evals.json', '{"skill_name":"beta","evals":[],"changed":true}\n');
   // A read-only folder cannot be moved to another parent: replacing the agents fails after the skills moved.
   const agents = staged(root, 'agents');
   await chmod(agents, 0o555);
@@ -257,18 +259,48 @@ test('a staging folder that is not a folder is reported before anything is built
   assert.deepEqual(await readdir(join(root, '.tmp')), ['eval']);
 });
 
+const goneProcessId = () => Number(spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' }).stdout);
+
 test('a second stage while one is running is refused; a lock left by a process that is gone is not', async () => {
   const root = await writeRepo();
-  await put(root, '.tmp/eval.lock', String(process.pid));
+  // The parent of this test process is alive and is not this process.
+  await put(root, '.tmp/eval.lock', String(process.ppid));
   const refused = await stageEvals({ root });
   assert.equal(refused.staged.length, 0);
   assert.ok(refused.problems.some((problem) => /another eval:stage is running/.test(problem)), refused.problems.join('\n'));
   assert.equal(existsSync(staged(root, 'skills')), false);
 
-  const gone = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' });
-  await put(root, '.tmp/eval.lock', gone.stdout);
-  await put(root, '.tmp/eval.partial-1/skills/alpha/SKILL.md', 'left by an interrupted run\n');
+  const gone = goneProcessId();
+  await put(root, '.tmp/eval.lock', String(gone));
+  await put(root, `.tmp/eval.partial-${gone}/skills/alpha/SKILL.md`, 'left by an interrupted run\n');
+  await put(root, `.tmp/eval.partial-${process.ppid}/skills/alpha/SKILL.md`, 'being built by a run that is alive\n');
   const result = await stageEvals({ root });
   assert.deepEqual(result.problems, []);
-  assert.deepEqual((await readdir(join(root, '.tmp'))).sort(), ['eval'], 'the stale lock and partial folder are gone');
+  assert.deepEqual((await readdir(join(root, '.tmp'))).sort(), ['eval', `eval.partial-${process.ppid}`],
+    'the stale lock and the dead run\'s partial folder are gone; a live run\'s is not touched');
+});
+
+test('a lock holding this process\'s own id is stale: a container reuses ids from run to run', async () => {
+  const root = await writeRepo();
+  await put(root, '.tmp/eval.lock', String(process.pid));
+  const result = await stageEvals({ root });
+  assert.deepEqual(result.problems, []);
+  assert.equal(existsSync(join(root, '.tmp', 'eval.lock')), false);
+});
+
+test('a linked or missing evals/agents folder is refused like a linked skill eval set', async () => {
+  const root = await writeRepo();
+  await rm(join(root, 'evals', 'agents'), { recursive: true });
+  await put(root, 'evals/agents', 'a file where the folder goes\n');
+  const file = await stageEvals({ root, names: ['reviewer'] });
+  assert.equal(file.staged.length, 0);
+  assert.ok(file.problems.some((problem) => /evals\/agents\/ is missing or not a real folder/.test(problem)), file.problems.join('\n'));
+  if (process.platform === 'win32') return;
+  await rm(join(root, 'evals', 'agents'));
+  await put(root, 'elsewhere/reviewer.evals.json', '{"agent_name":"reviewer","evals":[]}\n');
+  await symlink(join(root, 'elsewhere'), join(root, 'evals', 'agents'), 'dir');
+  const linked = await stageEvals({ root });
+  assert.equal(linked.staged.length, 0);
+  assert.ok(linked.problems.some((problem) => /evals\/agents\/ is missing or not a real folder/.test(problem)), linked.problems.join('\n'));
+  assert.equal(existsSync(join(root, '.tmp')), false);
 });

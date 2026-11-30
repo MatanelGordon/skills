@@ -85,6 +85,9 @@ function problemsWith(root, { skills, agents }) {
       problems.push(`${name}: skills/${name}/evals exists; eval sets live in evals/${name}/ (move it there, or delete it if it only holds leftovers)`);
     }
   }
+  if (agents.length > 0 && kindAt(join(root, 'evals', AGENT_EVALS_FOLDER)) !== 'dir') {
+    return [...problems, `evals/${AGENT_EVALS_FOLDER}/ is missing or not a real folder, so there are no agent eval sets to stage`];
+  }
   for (const name of agents) {
     if (kindAt(join(root, 'evals', AGENT_EVALS_FOLDER, `${name}.evals.json`)) !== 'file') {
       problems.push(`${name}: evals/${AGENT_EVALS_FOLDER}/${name}.evals.json is missing`);
@@ -159,8 +162,10 @@ async function moveIntoPlace(buildRoot, stageRoot, { skills, agents }, everythin
   await renameAll(pairs);
 }
 
+// This process's own id counts as gone: a lock or partial folder holding it is left from an earlier
+// run that had the same id, as happens from one container run to the next.
 const isAlive = (pid) => {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
+  if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return false;
   try {
     process.kill(pid, 0);
     return true;
@@ -180,8 +185,14 @@ async function takeLock(lockPath) {
   for (let attempt = 0; attempt < LOCK_ATTEMPTS; attempt++) {
     try {
       const handle = await open(lockPath, 'wx');
-      await handle.writeFile(String(process.pid));
-      await handle.close();
+      try {
+        await handle.writeFile(String(process.pid));
+      } catch (error) {
+        await rm(lockPath, { force: true }); // an empty lock would count as held forever
+        throw error;
+      } finally {
+        await handle.close();
+      }
       return true;
     } catch (error) {
       if (error.code !== 'EEXIST') throw error;
@@ -199,11 +210,12 @@ async function takeLock(lockPath) {
   return false;
 }
 
-/** Partial folders left by a run that was interrupted: with the lock held, no other run owns one. */
+/** Partial folders left by a run that was interrupted: those whose process is gone. */
 async function removeLeftovers(tmpRoot) {
   const prefix = `${STAGE_PATH[STAGE_PATH.length - 1]}.partial-`;
   for (const entry of await readdir(tmpRoot)) {
-    if (entry.startsWith(prefix)) await rm(join(tmpRoot, entry), { recursive: true, force: true });
+    if (!entry.startsWith(prefix) || isAlive(Number(entry.slice(prefix.length)))) continue;
+    await rm(join(tmpRoot, entry), { recursive: true, force: true });
   }
 }
 
@@ -215,10 +227,10 @@ function stagingProblems(absoluteRoot, stageRoot) {
     .map((place) => `${relative(absoluteRoot, place)} is not a folder; remove it and stage again`);
 }
 
-const failureMessage = (absoluteRoot, error) => {
+const failureMessage = (absoluteRoot, error, buildRoot) => {
   const where = error.path ? ` at ${relative(absoluteRoot, error.path)}` : '';
   const outcome = error.rollbackFailed
-    ? `${STAGE_PATH.join('/')}/ may be incomplete; stage again`
+    ? `${STAGE_PATH.join('/')}/ may be incomplete, and what it replaced is kept in ${relative(absoluteRoot, buildRoot)}; stage again`
     : `${STAGE_PATH.join('/')}/ was left as it was`;
   return `could not stage (${error.code ?? error.message}${where}); ${outcome}`;
 };
@@ -245,14 +257,16 @@ export async function stageEvals({ root = DEFAULT_ROOT, names = [] } = {}) {
     return { staged: [], problems: [`another eval:stage is running (${relative(absoluteRoot, lockPath)}); wait for it, or delete the lock if no stage is running`] };
   }
   const buildRoot = `${stageRoot}.partial-${process.pid}`;
+  let keepBuild = false;
   try {
     await removeLeftovers(tmpRoot);
     await build(absoluteRoot, buildRoot, selected);
     await moveIntoPlace(buildRoot, stageRoot, selected, names.length === 0);
   } catch (error) {
-    return { staged: [], problems: [failureMessage(absoluteRoot, error)] };
+    keepBuild = Boolean(error.rollbackFailed);
+    return { staged: [], problems: [failureMessage(absoluteRoot, error, buildRoot)] };
   } finally {
-    await rm(buildRoot, { recursive: true, force: true }).catch(() => {});
+    if (!keepBuild) await rm(buildRoot, { recursive: true, force: true }).catch(() => {});
     await rm(lockPath, { force: true });
   }
   return {

@@ -1,0 +1,180 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { chmod, mkdtemp, mkdir, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import { stageEvals } from './stage-evals.mjs';
+
+const CLI = fileURLToPath(new URL('./stage-evals.mjs', import.meta.url));
+const runCli = (...args) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8' });
+const makeTemp = () => mkdtemp(join(tmpdir(), 'skills-stage-evals-test-'));
+
+async function put(root, relativePath, content) {
+  const file = join(root, ...relativePath.split('/'));
+  await mkdir(dirname(file), { recursive: true });
+  await writeFile(file, content);
+  return file;
+}
+
+/** Every file under `folder` as [forward-slash path, bytes as hex]: a whole tree in one comparable value. */
+async function tree(folder, prefix = '') {
+  const entries = await readdir(join(folder, ...prefix.split('/').filter(Boolean)), { withFileTypes: true });
+  const nested = await Promise.all(entries.sort((a, b) => a.name.localeCompare(b.name)).map(async (entry) => {
+    const path = prefix ? `${prefix}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) return tree(folder, path);
+    return [[path, (await readFile(join(folder, ...path.split('/')))).toString('hex')]];
+  }));
+  return nested.flat();
+}
+const byPath = ([left], [right]) => (left < right ? -1 : left > right ? 1 : 0);
+const files = async (folder) => (await tree(folder)).sort(byPath);
+
+const NOT_UTF8 = Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0d, 0x0a]);
+
+// Two skills and one agent in the repository layout: eval sets under evals/, not in the skill.
+async function writeRepo() {
+  const root = await makeTemp();
+  await put(root, 'skills/alpha/SKILL.md', '---\nname: alpha\ndescription: A fixture.\n---\r\n# Alpha\r\n');
+  await put(root, 'skills/alpha/references/notes.md', '# Notes\n');
+  await put(root, 'skills/alpha/scripts/run.sh', '#!/bin/sh\necho run\n');
+  await put(root, 'evals/alpha/evals.json', '{"skill_name":"alpha","evals":[]}\n');
+  await put(root, 'evals/alpha/files/1/src/a.ts', 'export const a = 1;\r\n');
+  await put(root, 'evals/alpha/files/1/latin1.txt', NOT_UTF8);
+  await put(root, 'evals/alpha/config.yml', 'harbor:\n  agent_workdir: /srv/project\n');
+  await put(root, 'evals/alpha/environment/Dockerfile', 'FROM python:3.12-slim\n');
+  await put(root, 'skills/beta/SKILL.md', '---\nname: beta\ndescription: A fixture.\n---\n# Beta\n');
+  await put(root, 'evals/beta/evals.json', '{"skill_name":"beta","evals":[]}\n');
+  await put(root, 'agents/reviewer.md', '---\nname: reviewer\ndescription: A fixture.\n---\n');
+  await put(root, 'evals/agents/reviewer.evals.json', '{"agent_name":"reviewer","evals":[]}\n');
+  return root;
+}
+
+const staged = (root, ...parts) => join(root, '.tmp', 'eval', ...parts);
+
+/** What the skill looked like when its evals lived inside it: the layout both evaluators read. */
+async function inSkillLayout(root, name) {
+  const skill = await tree(join(root, 'skills', name));
+  const evals = (await tree(join(root, 'evals', name))).map(([path, hex]) => [`evals/${path}`, hex]);
+  return [...skill, ...evals].sort(byPath);
+}
+
+test('a staged skill is the skill with its evals laid back out inside it, byte for byte', async () => {
+  const root = await writeRepo();
+  const result = await stageEvals({ root, names: ['alpha'] });
+  assert.deepEqual(result.problems, []);
+  assert.deepEqual(result.staged.map(({ kind, name }) => [kind, name]), [['skill', 'alpha']]);
+  assert.deepEqual(await files(staged(root, 'skills', 'alpha')), await inSkillLayout(root, 'alpha'));
+  assert.equal(existsSync(staged(root, 'skills', 'beta')), false, 'only the named skill is staged');
+  assert.equal(existsSync(join(root, 'skills', 'alpha', 'evals')), false, 'the source skill is left as it was');
+});
+
+test('staging with no names stages every skill and agent and drops what is no longer in the repository', async () => {
+  const root = await writeRepo();
+  await put(root, '.tmp/eval/skills/retired/SKILL.md', 'gone from the repository\n');
+  await put(root, '.tmp/eval/agents/old.md', 'gone from the repository\n');
+  const result = await stageEvals({ root });
+  assert.deepEqual(result.problems, []);
+  assert.deepEqual(result.staged.map(({ kind, name }) => [kind, name]), [['skill', 'alpha'], ['skill', 'beta'], ['agent', 'reviewer']]);
+  assert.deepEqual(await readdir(staged(root, 'skills')), ['alpha', 'beta']);
+  assert.deepEqual((await readdir(staged(root, 'agents'))).sort(), ['reviewer.evals.json', 'reviewer.md']);
+  assert.deepEqual(await files(staged(root, 'skills', 'beta')), await inSkillLayout(root, 'beta'));
+  assert.equal(await readFile(staged(root, 'agents', 'reviewer.evals.json'), 'utf8'), '{"agent_name":"reviewer","evals":[]}\n');
+});
+
+test('restaging one skill replaces it whole and keeps the others', async () => {
+  const root = await writeRepo();
+  await stageEvals({ root });
+  await rm(join(root, 'evals', 'alpha', 'files', '1', 'latin1.txt'));
+  await put(root, 'evals/alpha/files/2/new.txt', 'new\n');
+  await stageEvals({ root, names: ['alpha'] });
+  assert.deepEqual(await files(staged(root, 'skills', 'alpha')), await inSkillLayout(root, 'alpha'));
+  assert.equal(existsSync(staged(root, 'skills', 'alpha', 'evals', 'files', '1', 'latin1.txt')), false, 'a file deleted at the source does not linger');
+  assert.ok(existsSync(staged(root, 'skills', 'beta', 'SKILL.md')), 'a skill not named is kept');
+});
+
+test('an agent name stages that agent beside its evals', async () => {
+  const root = await writeRepo();
+  const result = await stageEvals({ root, names: ['reviewer'] });
+  assert.deepEqual(result.staged.map(({ kind, name }) => [kind, name]), [['agent', 'reviewer']]);
+  assert.deepEqual((await readdir(staged(root, 'agents'))).sort(), ['reviewer.evals.json', 'reviewer.md']);
+  assert.equal(existsSync(staged(root, 'skills')), false);
+});
+
+test('an unknown name is a usage error and nothing is written', async () => {
+  const root = await writeRepo();
+  await assert.rejects(stageEvals({ root, names: ['alpha', 'nope'] }), /nope/);
+  assert.equal(existsSync(join(root, '.tmp')), false);
+  const cli = runCli('--root', root, 'alpha', 'nope');
+  assert.equal(cli.status, 2, cli.stdout + cli.stderr);
+  assert.match(cli.stderr, /nope/);
+  assert.equal(existsSync(join(root, '.tmp')), false);
+});
+
+test('a name that is a path is not a skill: nothing outside the staging folder is touched', async () => {
+  const root = await writeRepo();
+  await put(root, 'outside/keep.txt', 'keep\n');
+  for (const name of ['../outside', 'skills/alpha', '../skills/alpha', '.']) {
+    await assert.rejects(stageEvals({ root, names: [name] }), /not a skill or agent/);
+  }
+  assert.equal(await readFile(join(root, 'outside', 'keep.txt'), 'utf8'), 'keep\n');
+  assert.equal(existsSync(join(root, '.tmp')), false);
+});
+
+test('a skill without an eval set, or with evals still inside it, is refused and nothing is written', async () => {
+  const root = await writeRepo();
+  await rm(join(root, 'evals', 'beta'), { recursive: true });
+  const missing = await stageEvals({ root });
+  assert.equal(missing.staged.length, 0);
+  assert.ok(missing.problems.some((problem) => /evals\/beta/.test(problem)), missing.problems.join('\n'));
+  assert.equal(existsSync(join(root, '.tmp')), false);
+
+  const both = await writeRepo();
+  await put(both, 'skills/alpha/evals/evals.json', '{"skill_name":"alpha","evals":[]}\n');
+  const result = await stageEvals({ root: both, names: ['alpha'] });
+  assert.equal(result.staged.length, 0);
+  assert.ok(result.problems.some((problem) => /skills\/alpha\/evals/.test(problem)), result.problems.join('\n'));
+  assert.equal(existsSync(join(both, '.tmp')), false);
+  const cli = runCli('--root', both, 'alpha');
+  assert.equal(cli.status, 1, cli.stdout + cli.stderr);
+  assert.match(cli.stderr, /skills\/alpha\/evals/);
+});
+
+test('an agent without its eval file is refused', async () => {
+  const root = await writeRepo();
+  await rm(join(root, 'evals', 'agents', 'reviewer.evals.json'));
+  const result = await stageEvals({ root, names: ['reviewer'] });
+  assert.equal(result.staged.length, 0);
+  assert.ok(result.problems.some((problem) => /evals\/agents\/reviewer\.evals\.json/.test(problem)), result.problems.join('\n'));
+});
+
+test('staging keeps the executable bit', { skip: process.platform === 'win32' }, async () => {
+  const root = await writeRepo();
+  await chmod(join(root, 'skills', 'alpha', 'scripts', 'run.sh'), 0o755);
+  await put(root, 'evals/alpha/environment/fixture/build.sh', '#!/bin/sh\n');
+  await chmod(join(root, 'evals', 'alpha', 'environment', 'fixture', 'build.sh'), 0o755);
+  await stageEvals({ root, names: ['alpha'] });
+  assert.equal((await stat(staged(root, 'skills', 'alpha', 'scripts', 'run.sh'))).mode & 0o777, 0o755);
+  assert.equal((await stat(staged(root, 'skills', 'alpha', 'evals', 'environment', 'fixture', 'build.sh'))).mode & 0o777, 0o755);
+});
+
+test('the CLI stages and says where, and runs when its directory is reached through a symlink', async () => {
+  const root = await writeRepo();
+  const linkedInstall = join(await makeTemp(), 'install');
+  await symlink(dirname(CLI), linkedInstall, process.platform === 'win32' ? 'junction' : 'dir');
+  const result = spawnSync(process.execPath, [join(linkedInstall, 'stage-evals.mjs'), '--root', root], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /2 skills and 1 agent/);
+  assert.match(result.stdout, /\.tmp[\\/]eval[\\/]skills/);
+  assert.deepEqual(await files(staged(root, 'skills', 'alpha')), await inSkillLayout(root, 'alpha'));
+});
+
+test('unknown flags and a missing value for --root are usage errors', () => {
+  assert.equal(runCli('--nope').status, 2);
+  const result = runCli('--root');
+  assert.equal(result.status, 2, result.stdout + result.stderr);
+  assert.match(result.stderr, /--root requires a folder/);
+});

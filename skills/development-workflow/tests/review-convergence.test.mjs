@@ -12,7 +12,7 @@ const readContract = async () => {
   const [skill, readme, evalDocument, lightScale, darkScale] = await Promise.all([
     readFile(join(skillRoot, 'SKILL.md'), 'utf8'),
     readFile(join(repositoryRoot, 'README.md'), 'utf8'),
-    readFile(join(skillRoot, 'evals', 'evals.json'), 'utf8').then(JSON.parse),
+    readFile(join(repositoryRoot, 'evals', 'development-workflow', 'evals.json'), 'utf8').then(JSON.parse),
     readFile(join(repositoryRoot, 'assets', 'readme', 'workflow-scale-light.svg'), 'utf8'),
     readFile(join(repositoryRoot, 'assets', 'readme', 'workflow-scale-dark.svg'), 'utf8'),
   ]);

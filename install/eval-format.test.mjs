@@ -407,7 +407,7 @@ test('a fixture name must be usable on every platform CI runs on, and must not b
   }
   const testFile = errorsFor({ files: ['evals/files/1/cart.test.mjs'] }, lookup);
   assert.equal(testFile.length, 1);
-  assert.match(testFile[0], /would be run by npm test/);
+  assert.match(testFile[0], /named like a test file/);
 
   const fine = ['evals/files/1/cart.test.mjs.txt', 'evals/files/1/console.txt', 'evals/files/1/src/a b.ts', 'evals/files/1/.env.example'];
   const fineLookup = lookupOf(Object.fromEntries(fine.map((name) => [name, textFile()])));

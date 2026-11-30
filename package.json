@@ -18,7 +18,8 @@
     "validate": "node install/validate.mjs",
     "normalize-evals": "node install/normalize-evals.mjs",
     "test": "node install/run-tests.mjs",
-    "eval": "node install/run-evals.mjs"
+    "eval": "node install/run-evals.mjs",
+    "eval:stage": "node install/stage-evals.mjs"
   },
   "files": [
     "install/",

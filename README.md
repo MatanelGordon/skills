@@ -59,6 +59,10 @@ conflict: interactive installs can move it to a timestamped backup first;
 noninteractive installs keep it in place, report the conflict, and exit
 nonzero.
 
+Selecting `get-the-job-done` also installs a small, always-on instruction
+harness for each selected agent. It loads the skill at task start and again at
+closeout; it is not a hook and cannot prevent an agent from ending a turn.
+
 **Non-interactive.** For when you're in a hurry, or scripting it:
 
 ```bash
@@ -75,7 +79,7 @@ into it would eventually break. The installer notices and does the right thing.
 
 ```bash
 node install/index.mjs list        # what's installed where, and how
-node install/index.mjs doctor      # finds broken links (e.g. you moved this repo)
+node install/index.mjs doctor      # broken links or missing/stale/edited harnesses
 node install/index.mjs uninstall   # clean removal from any or all agents
 ```
 
@@ -94,19 +98,33 @@ Claude Code and Codex pick skills up on the next session.
   <img src="assets/readme/install-flow-light.svg" width="880" alt="Diagram: one clone of this repository, with 27 skills and 2 agents, feeds install/index.mjs, which symlinks or copies them into five skill directories: Claude Code (~/.claude/skills/), OpenAI Codex (~/.codex/skills/), GitHub Copilot (~/.copilot/skills/), Tabnine (~/.tabnine/agent/skills/) and the shared ~/.agents/skills/.">
 </picture>
 
-| Agent | Where the installer puts skills |
-|---|---|
-| Claude Code | `~/.claude/skills/` (plus the two agents in `~/.claude/agents/`) |
-| OpenAI Codex | `~/.codex/skills/` and the shared `.agents/skills/` convention |
-| GitHub Copilot | `~/.copilot/skills/` |
-| Tabnine | `~/.tabnine/agent/skills/` |
-| Shared convention | `~/.agents/skills/` |
+| Agent | Where the installer puts skills | Always-on `get-the-job-done` harness |
+|---|---|---|
+| Claude Code | `$CLAUDE_CONFIG_DIR/skills/` (default `~/.claude/skills/`, plus the two agents) | `$CLAUDE_CONFIG_DIR/rules/get-the-job-done.md` |
+| OpenAI Codex | `$CODEX_HOME/skills/` (default `~/.codex/skills/`) and the shared `.agents/skills/` convention | Owned block in the active global file: `AGENTS.override.md` when present, otherwise `AGENTS.md` |
+| GitHub Copilot | `$COPILOT_HOME/skills/` (default `~/.copilot/skills/`) | Owned block inside `$COPILOT_HOME/copilot-instructions.md` |
+| Tabnine | `~/.tabnine/agent/skills/` | `~/.tabnine/guidelines/get-the-job-done.md` |
+| Shared convention | `~/.agents/skills/` | None; no single cross-tool instruction surface |
 
 **Symlink or copy.** A symlinked skill *is* the folder in this repo, so it
 follows every `git pull`. A copy is independent: edit it per agent if you like,
 but it won't see updates. Managed copies carry an ownership marker, so a later
 install can distinguish them from content it must preserve. `list` tells you
 which is which.
+
+**Harness ownership.** Claude and Tabnine use dedicated files, so the same
+conflict rules apply and link mode follows this checkout. Codex and Copilot use
+hash-marked blocks inside their session-wide instruction files instead of
+replacing those files. Codex gives `AGENTS.override.md` precedence when it
+exists; `list`, `doctor`, and `uninstall` also inspect the other global path so
+a later precedence change cannot hide an old owned block.
+
+Personal text around a managed block is preserved, including CRLF line endings.
+Every rewrite of an existing personal instruction file is atomic and leaves a
+timestamped backup. A locally edited or malformed owned block is kept and
+reported as a conflict unless an interactive user explicitly chooses
+backup-and-replace.
+`uninstall` removes only owned harness content and preserves surrounding text.
 
 **About `~/.agents/skills/`.** It's a cross-tool convention that Tabnine reads,
 as do OpenCode, Cursor and Gemini CLI, so installing there also covers tools this
@@ -118,9 +136,9 @@ repo doesn't target yet. It does not replace the per-agent rows. In a check on
 [`.agents/skills/` and `~/.agents/skills/`](https://developers.openai.com/api/reference/cli)
 in the CLI reference, and
 [`.codex/skills/` and `~/.codex/skills/`](https://developers.openai.com/blog/eval-skills)
-elsewhere. The installer's Codex target writes `~/.codex/skills/`. The shared
-target is a separate choice. If you aren't sure which one your Codex build
-reads, select both.
+elsewhere. The installer's Codex target writes `$CODEX_HOME/skills/`, defaulting
+to `~/.codex/skills/`. The shared target is a separate choice. If you aren't
+sure which one your Codex build reads, select both.
 
 ## The workflow
 
@@ -136,7 +154,7 @@ flowchart LR
     Test --> Implement["3. Implement<br/>Smallest change"]
     Implement --> Harden["4. Test harden<br/>Fresh edge cases"]
     Harden --> Review["5. Independent review"]
-    Review --> Verify["6. Verify<br/>Clean tests and diff"]
+    Review --> Verify["6. Verify<br/>Clean tests, diff and sweep"]
     Verify --> Commit["7. Commit with why"]
     Review -.-> Mutation["Optional mutation testing<br/>Explicit request or critical logic plus budget"]
     Mutation -.-> Verify
@@ -160,6 +178,10 @@ flowchart LR
    engine can cheaply probe plan-marked critical decision logic inside an
    approved budget. The mutation branch is never merged.
 6. **Verify.** Rerun clean relevant and repository tests and inspect the diff.
+   `get-the-job-done` then runs two independent forgotten-work passes: reconcile
+   every item in the original request, and sweep status/diff plus the applicable
+   delivery surfaces. A finding reopens the task; after the fix, both passes run
+   again.
    If mutation testing was selected, import paths rather than candidate history
    and rerun its agreed proofs. Incomplete evidence stops that optional stage
    for a user risk decision; it is never reported as complete.
@@ -190,7 +212,7 @@ others when you install it.
 | [deep-plan](skills/deep-plan/SKILL.md) | Turns "build X" into a plan someone with zero context could execute: a clarity gate before any writing, one owner per file path, every edge case enumerated with a status, and test commands quoted verbatim. Owns `.plan/`. |
 | [council](skills/council/SKILL.md) | Pressure-tests consequential architecture choices with isolated, contrast-written personas, anonymized cross-review, and a chairman verdict that preserves dissent. Weights falsifiers over confidence theatre. Built for weak single-model harnesses on closed networks. |
 | [prototype](skills/prototype/SKILL.md) | Throwaway code that answers a design question before real work burns tokens on the wrong thing. Greenfield: hardcode everything, delete it after. Brownfield: deliberately bad code behind exactly one seam, so the real thing lands as a one-line swap. |
-| [get-the-job-done](skills/get-the-job-done/SKILL.md) | Guards against work that only *looks* finished. Completion claims become `GATES.md` entries, each with a runnable `CHECK`, and a bundled checker re-runs them. Read-only and hook-free on purpose, so it survives six concurrent agents. |
+| [get-the-job-done](skills/get-the-job-done/SKILL.md) | Always-on harnesses preserve the original ask from task start through closeout. Runnable `GATES.md` checks prove remembered requirements; a separate two-pass sweep catches work that never became a gate. The checker stays read-only and hook-free. |
 | [parallel-build](skills/parallel-build/SKILL.md) | Executes a plan across parallel subagents in three phases (foundation → implementation → review). Its `PROGRESS.md` lets a fresh session resume after a crash. → `cli-coding-subagents`, `deep-plan` |
 | [cli-coding-subagents](skills/cli-coding-subagents/SKILL.md) | The machinery underneath: runs codex and copilot as autonomous workers in git worktrees. Includes quota pre-flight (it asks before spending paid overage), strict prompt contracts, and merge and cleanup that never leave a worktree behind. |
 | [openrouter-cli-subagent](skills/openrouter-cli-subagent/SKILL.md) | The same workflow routed through OpenRouter via the `ori` CLI, so subagent work costs cents. Finds models that can actually call tools, under a price ceiling (default $0.50 per 1M output tokens). Checks the wallet before recommending anything paid. → `cli-coding-subagents` |
@@ -204,7 +226,8 @@ others when you install it.
 shrank, and the summary with a number nobody checked. A ticked box that has
 since become false gets caught instead of believed. It deliberately ships no
 blocking hook: a blocker you can't cleanly remove is worse than the premature
-"done" it prevents.
+"done" it prevents. Its instruction harness is always present but non-blocking:
+it loads the discipline, while CI remains the place for hard enforcement.
 
 **openrouter-cli-subagent** sets a price ceiling instead of insisting on free
 models, because free-only leaves one model family and a 20 req/min cap, and a

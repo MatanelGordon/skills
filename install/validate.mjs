@@ -249,6 +249,9 @@ export async function validateRepository(root = DEFAULT_ROOT) {
     await walk('tools', toolsRoot);
   }
 
+  const harnessesRoot = join(root, 'harnesses');
+  if (existsSync(harnessesRoot)) await walk('harnesses', harnessesRoot);
+
   return { failures, skills: dirs, agentCount };
 }
 

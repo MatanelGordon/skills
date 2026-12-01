@@ -4,13 +4,14 @@
  *
  * The Agent Skills format (agentskills.io) is identical across platforms; only
  * the discovery directory differs. So install = link (or copy) the same folder
- * into each platform's path.
+ * into each platform's path. The get-the-job-done skill also installs a small
+ * non-blocking instruction harness in each platform's persistent context.
  *
  *   install-skills                interactive install (default)
  *   install-skills --yes [--copy] everything, into every detected agent
  *   install-skills list           what is installed where, and how
  *   install-skills doctor         find broken or stale symlinks
- *   install-skills uninstall      remove this repo's skills from your agents
+ *   install-skills uninstall      remove this repo's skills and harnesses
  *   install-skills --help
  */
 import {
@@ -33,14 +34,22 @@ import { fileURLToPath } from 'node:url';
 import chalk from 'chalk';
 import prompts from 'prompts';
 import { isEntryPoint } from './entry-point.mjs';
+import {
+  agentHomes,
+  classifyManagedBlock,
+  harnessTargets,
+  installManagedBlock,
+  uninstallManagedBlock,
+} from './harnesses.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..');
 const SKILLS_DIR = join(ROOT, 'skills');
 const AGENTS_DIR = join(ROOT, 'agents');
 const HOME = homedir();
+const HOMES = agentHomes(HOME, process.env);
 // Agents are Claude Code subagent files; only Claude consumes them today.
-const AGENT_TARGET = { label: 'Claude Code agents', dir: join(HOME, '.claude', 'agents'), detect: join(HOME, '.claude') };
+const AGENT_TARGET = { label: 'Claude Code agents', dir: join(HOMES.claude, 'agents'), detect: HOMES.claude };
 
 // Running out of the npx cache: symlinks would dangle when npm prunes it.
 const EPHEMERAL = ROOT.includes(`_npx`) || ROOT.includes(join('.npm', '_cacache'));
@@ -50,13 +59,14 @@ const FILE_MARKER_SUFFIX = '.matanelgordon-skills-install.json';
 
 /** Verified 2026-08: personal-scope skill directories per platform. */
 const PLATFORMS = [
-  { id: 'claude',  label: 'Claude Code',    dir: join(HOME, '.claude', 'skills'),           detect: join(HOME, '.claude') },
-  { id: 'codex',   label: 'OpenAI Codex',   dir: join(HOME, '.codex', 'skills'),            detect: join(HOME, '.codex') },
-  { id: 'copilot', label: 'GitHub Copilot', dir: join(HOME, '.copilot', 'skills'),          detect: join(HOME, '.copilot') },
-  { id: 'tabnine', label: 'Tabnine',        dir: join(HOME, '.tabnine', 'agent', 'skills'), detect: join(HOME, '.tabnine') },
+  { id: 'claude',  label: 'Claude Code',    dir: join(HOMES.claude, 'skills'),           detect: HOMES.claude },
+  { id: 'codex',   label: 'OpenAI Codex',   dir: join(HOMES.codex, 'skills'),            detect: HOMES.codex },
+  { id: 'copilot', label: 'GitHub Copilot', dir: join(HOMES.copilot, 'skills'),          detect: HOMES.copilot },
+  { id: 'tabnine', label: 'Tabnine',        dir: join(HOMES.tabnine, 'agent', 'skills'), detect: HOMES.tabnine },
   // Shared convention read by Copilot, Tabnine, OpenCode, Cursor, Gemini CLI…
   { id: 'agents',  label: 'Shared (~/.agents/skills)', dir: join(HOME, '.agents', 'skills'), detect: join(HOME, '.agents') },
 ];
+const HARNESSES = harnessTargets(HOME, ROOT, process.env);
 
 const log = {
   title: (s) => console.log('\n' + chalk.bold.cyan(s)),
@@ -369,6 +379,47 @@ async function installOne(skill, targetDir, mode, onConflict) {
   });
 }
 
+const harnessFor = (platform) => HARNESSES.find((target) => target.platform === platform);
+const harnessDestinations = (target) => target.managedDests ?? [target.dest];
+
+async function classifyHarness(target, dest = target.dest) {
+  if (target.strategy === 'managed-block') return classifyManagedBlock({ ...target, dest });
+  return classifyDestination(target.source, target.dest, 'file');
+}
+
+async function installHarness(target, mode, YES) {
+  if (target.strategy === 'managed-block') {
+    const result = await installManagedBlock({
+      ...target,
+      onConflict: await conflictPolicy(target.label, YES),
+    });
+    if (result.status === 'conflict') return result;
+
+    const removedInactive = [];
+    const inactiveConflicts = [];
+    for (const dest of harnessDestinations(target).slice(1)) {
+      const state = (await classifyHarness(target, dest)).state;
+      if (['owned-block', 'stale-owned-block'].includes(state)) {
+        const removed = await uninstallManagedBlock({ ...target, dest });
+        if (removed.status === 'removed') removedInactive.push({ dest, ...removed });
+        else if (removed.status === 'conflict') {
+          inactiveConflicts.push({ dest, state: removed.previousState });
+        }
+      } else if (['edited-block', 'malformed-block'].includes(state)) {
+        inactiveConflicts.push({ dest, state });
+      }
+    }
+    return { ...result, removedInactive, inactiveConflicts };
+  }
+  return installPath({
+    source: target.source,
+    dest: target.dest,
+    kind: 'file',
+    mode,
+    onConflict: await conflictPolicy(target.label, YES),
+  });
+}
+
 async function classify(dir, skill) {
   return classifyDestination(skill.path, join(dir, skill.name), 'dir');
 }
@@ -402,13 +453,36 @@ async function cmdList(skills) {
       else if (c.state === 'edited-copy') log.warn(`${s.name} — managed copy has local edits`);
       else log.warn(`${s.name} — conflict (${c.state})${c.target ? `: ${c.target}` : ''}`);
     }
+    const harness = harnessFor(p.id);
+    if (harness) {
+      for (const [index, dest] of harnessDestinations(harness).entries()) {
+        const c = await classifyHarness(harness, dest);
+        if (index > 0 && c.state === 'absent') continue;
+        const suffix = index > 0 ? ` (inactive path: ${dest.replace(HOME, '~')})` : '';
+        if (c.state === 'absent') log.skip('get-the-job-done harness — not installed');
+        else if (c.state === 'owned-link') {
+          log.ok(`get-the-job-done harness ${chalk.gray('→ this repo')}${suffix}`);
+        } else if (c.state === 'owned-block') {
+          log.ok(`get-the-job-done harness ${chalk.gray('(managed block)')}${suffix}`);
+        } else if (c.state === 'owned-copy') {
+          log.ok(`get-the-job-done harness ${chalk.gray('(managed copy)')}${suffix}`);
+        } else if (['broken-owned-link', 'stale-owned-block'].includes(c.state)) {
+          log.err(`get-the-job-done harness — ${c.state.replaceAll('-', ' ')}${suffix}`);
+        } else if (['edited-copy', 'edited-block'].includes(c.state)) {
+          log.warn(`get-the-job-done harness — managed content has local edits${suffix}`);
+        } else log.warn(`get-the-job-done harness — conflict (${c.state})${suffix}`);
+      }
+    }
   }
   console.log();
 }
 
-async function cmdDoctor() {
+async function cmdDoctor(skills) {
   let problems = 0;
-  const scanDirs = [...PLATFORMS, { label: AGENT_TARGET.label, dir: AGENT_TARGET.dir }];
+  const harnessDirs = HARNESSES
+    .filter((target) => target.strategy === 'file')
+    .map((target) => ({ label: target.label, dir: dirname(target.dest) }));
+  const scanDirs = [...PLATFORMS, { label: AGENT_TARGET.label, dir: AGENT_TARGET.dir }, ...harnessDirs];
   for (const p of scanDirs) {
     if (!existsSync(p.dir)) continue;
     for (const e of await readdir(p.dir, { withFileTypes: true }).catch(() => [])) {
@@ -423,14 +497,50 @@ async function cmdDoctor() {
       }
     }
   }
-  if (!problems) log.ok('No broken skill links found across any agent.');
-  else log.warn(`${problems} broken link(s). Common cause: this repo was moved or an npx cache was pruned.`);
+  const getDone = skills.find((skill) => skill.name === 'get-the-job-done');
+  for (const harness of HARNESSES) {
+    const platform = PLATFORMS.find((candidate) => candidate.id === harness.platform);
+    const skillState = getDone ? (await classify(platform.dir, getDone)).state : 'absent';
+    const skillInstalled = ['owned-link', 'owned-copy', 'edited-copy', 'broken-owned-link'].includes(skillState);
+    if (harness.strategy === 'file') {
+      const state = (await classifyHarness(harness)).state;
+      const healthy = ['owned-link', 'owned-copy'].includes(state);
+      const ownedContent = ['owned-link', 'owned-copy', 'edited-copy', 'broken-owned-link'].includes(state);
+      if ((skillInstalled && !healthy) || (!skillInstalled && ownedContent)) {
+        log.err(`${harness.label}: ${state.replaceAll('-', ' ')} at ${harness.dest.replace(HOME, '~')}`);
+        log.info('fix: re-run the installer, or uninstall this repository\'s owned content');
+        problems++;
+      }
+      continue;
+    }
+    for (const [index, dest] of harnessDestinations(harness).entries()) {
+      const state = (await classifyHarness(harness, dest)).state;
+      const isActive = index === 0;
+      const ownedContent = ['owned-block', 'stale-owned-block', 'edited-block', 'malformed-block'].includes(state);
+      const invalidActive = isActive && skillInstalled && state !== 'owned-block';
+      const orphanedInactive = !isActive && ownedContent;
+      const orphanedWithoutSkill = !skillInstalled && ownedContent;
+      if (!invalidActive && !orphanedInactive && !orphanedWithoutSkill) continue;
+
+      const detail = orphanedInactive
+        ? `owned content remains in inactive path ${dest.replace(HOME, '~')}`
+        : `${state.replaceAll('-', ' ')} at ${dest.replace(HOME, '~')}`;
+      log.err(`${harness.label}: ${detail}`);
+      log.info(`fix: review '${dest.replace(HOME, '~')}', then re-run the installer`);
+      problems++;
+    }
+  }
+  if (!problems) log.ok('No broken skill or harness links found across any agent.');
+  else log.warn(`${problems} installation problem(s). Re-run the installer after reviewing the paths above.`);
   console.log();
   process.exitCode = problems ? 1 : 0;
 }
 
 async function cmdUninstall(skills, YES) {
-  const targets = PLATFORMS.filter((p) => existsSync(p.dir));
+  const targets = PLATFORMS.filter((p) => {
+    const harness = harnessFor(p.id);
+    return existsSync(p.dir) || (harness && harnessDestinations(harness).some((dest) => existsSync(dest)));
+  });
   let picked = targets.map((t) => t.id);
   if (!YES) {
     const a = await prompts({
@@ -463,6 +573,52 @@ async function cmdUninstall(skills, YES) {
       }
       await removeManagedDestination(join(p.dir, s.name), 'dir');
       log.ok(`${s.name} removed`);
+      removed++;
+    }
+    const harness = harnessFor(pid);
+    if (harness) {
+      if (harness.strategy === 'managed-block') {
+        for (const dest of harnessDestinations(harness)) {
+          const c = await classifyHarness(harness, dest);
+          if (c.state === 'absent') continue;
+          let onConflict = 'skip';
+          if (c.state === 'edited-block' && !YES) {
+            const answer = await prompts({
+              type: 'confirm', name: 'remove', initial: false,
+              message: `${harness.label} at ${dest.replace(HOME, '~')} has local edits — back it up and remove only its managed block?`,
+            });
+            if (answer.remove) onConflict = 'backup';
+          }
+          const result = await uninstallManagedBlock({ ...harness, dest, onConflict });
+          if (result.status === 'removed') {
+            const backup = result.backup ? `; backup: ${result.backup.replace(HOME, '~')}` : '';
+            log.ok(`get-the-job-done harness removed from ${dest.replace(HOME, '~')}${backup}`);
+            removed++;
+          } else if (result.status === 'conflict') {
+            log.skip(`get-the-job-done harness at ${dest.replace(HOME, '~')} — kept (${result.previousState})`);
+          }
+        }
+        continue;
+      }
+      const c = await classifyHarness(harness);
+      if (c.state === 'absent') continue;
+      if (['foreign-link', 'broken-foreign-link', 'foreign-copy', 'identical-copy'].includes(c.state)) {
+        log.skip(`get-the-job-done harness — kept (${c.state})`);
+        continue;
+      }
+      if (c.state === 'edited-copy') {
+        if (YES) {
+          log.skip('get-the-job-done harness — kept (managed copy has local edits)');
+          continue;
+        }
+        const answer = await prompts({
+          type: 'confirm', name: 'remove', initial: false,
+          message: `${harness.label} is a managed copy with local edits — remove it?`,
+        });
+        if (!answer.remove) { log.skip('get-the-job-done harness — kept'); continue; }
+      }
+      await removeManagedDestination(harness.dest, 'file');
+      log.ok('get-the-job-done harness removed');
       removed++;
     }
   }
@@ -571,6 +727,7 @@ async function cmdInstall(skills, options) {
 
   const chosen = skills.filter((s) => selection.includes(s.name));
   let count = 0;
+  let harnessCount = 0;
   let conflicts = 0;
   for (const pid of answers.platforms) {
     const p = PLATFORMS.find((x) => x.id === pid);
@@ -596,6 +753,31 @@ async function cmdInstall(skills, options) {
         conflicts++;
       }
     }
+    const harness = harnessFor(pid);
+    if (harness && selection.includes('get-the-job-done')) {
+      try {
+        const result = await installHarness(harness, answers.mode, YES);
+        if (result.status === 'conflict') {
+          log.warn(`get-the-job-done harness — conflict (${result.previousState}); kept existing instructions`);
+          conflicts++;
+        } else {
+          const backup = result.backup ? `; backup: ${result.backup.replace(HOME, '~')}` : '';
+          log.ok(`${chalk.bold('get-the-job-done harness')} ${chalk.gray(result.status + backup)}`);
+          harnessCount++;
+          for (const removed of result.removedInactive ?? []) {
+            const removedBackup = removed.backup ? `; backup: ${removed.backup.replace(HOME, '~')}` : '';
+            log.ok(`inactive harness removed from ${removed.dest.replace(HOME, '~')}${removedBackup}`);
+          }
+          for (const inactive of result.inactiveConflicts ?? []) {
+            log.warn(`inactive harness at ${inactive.dest.replace(HOME, '~')} — conflict (${inactive.state}); kept existing instructions`);
+            conflicts++;
+          }
+        }
+      } catch (error) {
+        log.err(`get-the-job-done harness — ${error.message}`);
+        conflicts++;
+      }
+    }
   }
 
   if (answers.platforms.includes('claude')) {
@@ -611,6 +793,7 @@ async function cmdInstall(skills, options) {
 
   log.title('Done');
   log.info(`${count} installation${count === 1 ? '' : 's'} across ${answers.platforms.length} agent(s).`);
+  if (harnessCount) log.info(`${harnessCount} always-on completion harness${harnessCount === 1 ? '' : 'es'} installed.`);
   if (conflicts) {
     log.warn(`${conflicts} conflict${conflicts === 1 ? '' : 's'} kept unchanged.`);
     process.exitCode = 1;
@@ -671,13 +854,14 @@ export function parseArgs(args) {
 function printHelp() {
   console.log(`
   ${chalk.bold('install-skills')}                       interactive install (default)
-  ${chalk.bold('install-skills --yes')} [--copy] [--all] install every applicable skill
+  ${chalk.bold('install-skills --yes')} [--copy] [--all] install every applicable skill and harness
   ${chalk.bold('install-skills list')}                  what is installed where, and how
   ${chalk.bold('install-skills doctor')}                find broken or stale symlinks
-  ${chalk.bold('install-skills uninstall')} [-y]        remove this repo's owned skills
+  ${chalk.bold('install-skills uninstall')} [-y]        remove this repo's owned skills and harnesses
 
-  Existing foreign links, foreign files, and edited copies are never replaced
-  noninteractively. Interactive installs can back them up before replacement.
+  Existing foreign links, foreign files, edited copies, and edited instruction
+  blocks are never replaced noninteractively. Interactive installs can back up
+  owned conflicts before replacement.
 `);
 }
 
@@ -690,7 +874,7 @@ async function main() {
   if (!skills.length) { log.err('No skills found in ./skills'); process.exitCode = 1; return; }
 
   if (options.command === 'list') return cmdList(skills);
-  if (options.command === 'doctor') return cmdDoctor();
+  if (options.command === 'doctor') return cmdDoctor(skills);
   if (options.command === 'uninstall') return cmdUninstall(skills, options.yes);
   return cmdInstall(skills, options);
 }

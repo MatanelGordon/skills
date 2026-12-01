@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.23.0 — 2026-12-01
+
+- Added non-blocking, always-on `get-the-job-done` instruction harnesses for
+  Claude Code, Codex, GitHub Copilot, and Tabnine. Claude and Tabnine use
+  ownership-aware dedicated files. Codex and Copilot receive hash-owned blocks
+  in their session-wide instruction files; Codex honors `AGENTS.override.md`
+  precedence. Custom Claude, Codex, and Copilot configuration homes are honored.
+  Rewrites are atomic, preserve CRLF and file modes, back up existing personal
+  files, and fail closed on edited, malformed, linked, or hard-linked content.
+- Added a two-pass forgotten-work sweep after ordinary gate verification. The
+  first pass reconciles every original requirement and later amendment; the
+  second inspects the applicable artifact and delivery surface — repository
+  status/diff, callers, docs, configuration, CI, migrations, packaging, release
+  metadata, platform variants, and temporary markers for code changes; the
+  actual output or external state for other work. A finding reopens the task and
+  both passes repeat after the fix.
+- Added behavioral eval cases for green gates that omitted requirements and a
+  green implementation that still contains focused tests, untracked delivery
+  files, and TODO work. Installer integration tests cover native paths,
+  idempotence, conflict preservation, backups, malformed markers, and clean
+  uninstall, while package validation now includes the harness sources.
+
 ## 1.22.1 — 2026-11-21
 
 - Redesigned the README opening around an original light/dark hero, a concise

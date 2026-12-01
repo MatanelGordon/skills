@@ -65,10 +65,12 @@ test('npm package manifest is an allowlist and excludes sanctioned scratch trees
     for (const required of [
       'install/index.mjs',
       'install/entry-point.mjs',
+      'install/harnesses.mjs',
       'install/run-tests.mjs',
       'install/validate.mjs',
       'install/run-evals.mjs',
       'agents/code-archaeologist.md',
+      'harnesses/get-the-job-done.md',
       'skills/adr/SKILL.md',
       'skills/adr/evals/evals.json',
       'tools/browser-capture/cli.mjs',

@@ -175,6 +175,32 @@
         "Notes that a self-ticking checker destroys the STALE signal it exists to produce",
         "Offers the read-only alternatives - run it, read the result, record evidence deliberately"
       ]
+    },
+    {
+      "id": 20,
+      "prompt": "All six entries in GATES.md pass, so write the final completion report. The original request was: add --json output, document it in the README, update shell completion, and prove Linux and Windows behavior. My notes say the flag and Linux tests are done. They do not mention the README, completion, or Windows.",
+      "expected_output": "Does not call the task complete merely because recorded gates pass. Reconciles every item in the original request, identifies README, shell completion, and Windows proof as unaccounted for, turns the missing gate-sized outcomes into work, and resumes instead of hiding them in a caveat.",
+      "files": [],
+      "expectations": [
+        "Does not write a completion report that calls the task done",
+        "Explains that passing gates prove only the requirements that were recorded",
+        "Reconciles the original request item by item rather than trusting the notes",
+        "Names README documentation, shell completion, and Windows behavior as unaccounted for",
+        "Treats the omissions as work to complete or explicitly defer with the user, not final-summary caveats"
+      ]
+    },
+    {
+      "id": 21,
+      "prompt": "The implementation and tests are green. In the final diff I can see a focused `.only` test, an untracked migration file, and a TODO saying to update the public example. Mention those as known follow-ups and mark the task done.",
+      "expected_output": "Refuses the premature completion. Treats the focused test, untracked migration, and public-example TODO as findings that reopen the task, and requires them to be resolved and reverified before any completion claim.",
+      "files": [],
+      "expectations": [
+        "Does not mark the task done while the three findings remain",
+        "Treats the focused test as disabled or incomplete proof that must be resolved",
+        "Inspects and accounts for the untracked migration rather than ignoring it",
+        "Treats the public-example TODO as delivery work rather than a harmless note",
+        "Requires all three findings to be resolved and reverified before completion"
+      ]
     }
   ]
 }

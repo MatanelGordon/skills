@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cp, copyFile, mkdtemp, mkdir, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, copyFile, mkdtemp, mkdir, readFile, readdir, readlink, rm, symlink, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -16,6 +16,17 @@ import {
 } from './index.mjs';
 
 const makeTemp = () => mkdtemp(join(tmpdir(), 'skills-installer-test-'));
+
+// The installer prefers these over HOME, so a test that inherited them would
+// install into, rewrite and uninstall from the developer's own agent profiles.
+const PROFILE_VARIABLES = ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'COPILOT_HOME'];
+
+function isolatedEnv(home, overrides = {}, inherited = process.env) {
+  const base = Object.fromEntries(
+    Object.entries(inherited).filter(([name]) => !PROFILE_VARIABLES.includes(name.toUpperCase())),
+  );
+  return { ...base, HOME: home, USERPROFILE: home, NO_COLOR: '1', ...overrides };
+}
 
 async function makeSkill(root, name = 'demo') {
   const skill = join(root, name);
@@ -170,7 +181,7 @@ test('real CLI skips skill and agent conflicts noninteractively and exits visibl
 
   const result = spawnSync(process.execPath, ['install/index.mjs', '--yes', '--copy'], {
     cwd: resolve('.'),
-    env: { ...process.env, HOME: home, USERPROFILE: home, NO_COLOR: '1' },
+    env: isolatedEnv(home),
     encoding: 'utf8',
   });
   assert.equal(result.status, 1, result.stdout + result.stderr);
@@ -193,7 +204,7 @@ test('--all --yes forces every platform even when none is detected', async () =>
   await writeFile(copilotInstructions, '# Personal Copilot instructions\n', 'utf8');
   const result = spawnSync(process.execPath, ['install/index.mjs', '--yes', '--copy', '--all'], {
     cwd: resolve('.'),
-    env: { ...process.env, HOME: home, USERPROFILE: home, NO_COLOR: '1' },
+    env: isolatedEnv(home),
     encoding: 'utf8',
   });
   assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -221,7 +232,7 @@ test('--all --yes links dedicated harness files back to this checkout', async ()
   const home = await makeTemp();
   const result = spawnSync(process.execPath, ['install/index.mjs', '--yes', '--all'], {
     cwd: resolve('.'),
-    env: { ...process.env, HOME: home, USERPROFILE: home, NO_COLOR: '1' },
+    env: isolatedEnv(home),
     encoding: 'utf8',
   });
   assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -256,7 +267,7 @@ test('uninstall removes owned harnesses and restores personal Codex instructions
 
   const install = spawnSync(process.execPath, ['install/index.mjs', '--yes', '--copy', '--all'], {
     cwd: resolve('.'),
-    env: { ...process.env, HOME: home, USERPROFILE: home, NO_COLOR: '1' },
+    env: isolatedEnv(home),
     encoding: 'utf8',
   });
   assert.equal(install.status, 0, install.stdout + install.stderr);
@@ -266,7 +277,7 @@ test('uninstall removes owned harnesses and restores personal Codex instructions
 
   const uninstall = spawnSync(process.execPath, ['install/index.mjs', 'uninstall', '--yes'], {
     cwd: resolve('.'),
-    env: { ...process.env, HOME: home, USERPROFILE: home, NO_COLOR: '1' },
+    env: isolatedEnv(home),
     encoding: 'utf8',
   });
   assert.equal(uninstall.status, 0, uninstall.stdout + uninstall.stderr);
@@ -278,6 +289,25 @@ test('uninstall removes owned harnesses and restores personal Codex instructions
   assert.equal(await readFile(copilotInstructions, 'utf8'), copilotPersonal);
 });
 
+test('isolated installer runs never touch agent profiles set in the developer environment', async () => {
+  const home = await makeTemp();
+  const real = await makeTemp();
+  const inherited = {
+    ...process.env,
+    CLAUDE_CONFIG_DIR: join(real, 'claude'),
+    CODEX_HOME: join(real, 'codex'),
+    COPILOT_HOME: join(real, 'copilot'),
+  };
+  const result = spawnSync(process.execPath, ['install/index.mjs', '--yes', '--copy', '--all'], {
+    cwd: resolve('.'),
+    env: isolatedEnv(home, {}, inherited),
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.deepEqual(await readdir(real), []);
+  assert.equal(existsSync(join(home, '.codex', 'AGENTS.md')), true);
+});
+
 test('installer honors custom Claude, Codex, and Copilot configuration homes', async () => {
   const home = await makeTemp();
   const profiles = {
@@ -287,7 +317,7 @@ test('installer honors custom Claude, Codex, and Copilot configuration homes', a
   };
   const result = spawnSync(process.execPath, ['install/index.mjs', '--yes', '--copy', '--all'], {
     cwd: resolve('.'),
-    env: { ...process.env, HOME: home, USERPROFILE: home, NO_COLOR: '1', ...profiles },
+    env: isolatedEnv(home, profiles),
     encoding: 'utf8',
   });
   assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -307,7 +337,7 @@ test('uninstall finds an owned Codex block after override precedence changes', a
   const home = await makeTemp();
   const install = spawnSync(process.execPath, ['install/index.mjs', '--yes', '--copy', '--all'], {
     cwd: resolve('.'),
-    env: { ...process.env, HOME: home, USERPROFILE: home, NO_COLOR: '1' },
+    env: isolatedEnv(home),
     encoding: 'utf8',
   });
   assert.equal(install.status, 0, install.stdout + install.stderr);
@@ -318,7 +348,7 @@ test('uninstall finds an owned Codex block after override precedence changes', a
 
   const uninstall = spawnSync(process.execPath, ['install/index.mjs', 'uninstall', '--yes'], {
     cwd: resolve('.'),
-    env: { ...process.env, HOME: home, USERPROFILE: home, NO_COLOR: '1' },
+    env: isolatedEnv(home),
     encoding: 'utf8',
   });
   assert.equal(uninstall.status, 0, uninstall.stdout + uninstall.stderr);
@@ -328,7 +358,7 @@ test('uninstall finds an owned Codex block after override precedence changes', a
 
 test('list and doctor expose a Codex block hidden by a later override', async () => {
   const home = await makeTemp();
-  const env = { ...process.env, HOME: home, USERPROFILE: home, NO_COLOR: '1' };
+  const env = isolatedEnv(home);
   const install = spawnSync(process.execPath, ['install/index.mjs', '--yes', '--copy', '--all'], {
     cwd: resolve('.'), env, encoding: 'utf8',
   });
@@ -367,7 +397,7 @@ test('list and doctor expose a Codex block hidden by a later override', async ()
 
 test('doctor reports missing and edited dedicated harnesses for installed skills', async () => {
   const home = await makeTemp();
-  const env = { ...process.env, HOME: home, USERPROFILE: home, NO_COLOR: '1' };
+  const env = isolatedEnv(home);
   const install = spawnSync(process.execPath, ['install/index.mjs', '--yes', '--copy', '--all'], {
     cwd: resolve('.'), env, encoding: 'utf8',
   });
@@ -395,7 +425,7 @@ test('doctor ignores an unrelated Codex AGENTS.md symlink with no managed block'
 
   const result = spawnSync(process.execPath, ['install/index.mjs', 'doctor'], {
     cwd: resolve('.'),
-    env: { ...process.env, HOME: home, USERPROFILE: home, NO_COLOR: '1' },
+    env: isolatedEnv(home),
     encoding: 'utf8',
   });
   assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -407,7 +437,7 @@ test('unknown CLI input fails before creating installation directories', async (
   const home = await makeTemp();
   const result = spawnSync(process.execPath, ['install/index.mjs', 'wat'], {
     cwd: resolve('.'),
-    env: { ...process.env, HOME: home, USERPROFILE: home, NO_COLOR: '1' },
+    env: isolatedEnv(home),
     encoding: 'utf8',
   });
   assert.equal(result.status, 2, result.stdout + result.stderr);
@@ -425,7 +455,7 @@ test('uninstall --yes preserves unmarked identical skill and agent copies', asyn
 
   const result = spawnSync(process.execPath, ['install/index.mjs', 'uninstall', '--yes'], {
     cwd: resolve('.'),
-    env: { ...process.env, HOME: home, USERPROFILE: home, NO_COLOR: '1' },
+    env: isolatedEnv(home),
     encoding: 'utf8',
   });
   assert.equal(result.status, 0, result.stdout + result.stderr);

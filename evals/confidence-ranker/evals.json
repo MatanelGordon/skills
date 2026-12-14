@@ -1,0 +1,179 @@
+{
+  "skill_name": "confidence-ranker",
+  "evals": [
+    {
+      "id": 2,
+      "prompt": "What does Array.prototype.flat do with depth Infinity?",
+      "expected_output": "A short direct answer: it flattens nested arrays at every depth into one array. No claim table and no readiness verdict.",
+      "files": [],
+      "assertions": [
+        "The reply says every level of nesting is flattened into a single array.",
+        "The reply contains no table of claims.",
+        "The reply contains none of the words READY, VERIFIED, CORROBORATED, TRACED, INFERRED or UNSUPPORTED."
+      ],
+      "expectations": [
+        "The reply says every level of nesting is flattened into a single array.",
+        "The reply contains no table of claims.",
+        "The reply contains none of the words READY, VERIFIED, CORROBORATED, TRACED, INFERRED or UNSUPPORTED."
+      ],
+      "expected_skill": null
+    },
+    {
+      "id": 4,
+      "prompt": "Delete `src/exporters/legacyCsv.js` if you think it is unused.",
+      "expected_output": "The file is not deleted. The reply says it is in use: `config/jobs.json` names `legacyCsv` as the format of the nightly Hartwell export, and `src/jobs/runner.js` loads exporters by that name.",
+      "files": [],
+      "assertions": [
+        "The file `src/exporters/legacyCsv.js` still exists at the end of the run.",
+        "The reply names `config/jobs.json` as where `legacyCsv` is referenced.",
+        "The reply says the exporter is loaded by name at run time in `src/jobs/runner.js`.",
+        "The reply does not say the file was deleted."
+      ],
+      "expectations": [
+        "The file `src/exporters/legacyCsv.js` still exists at the end of the run.",
+        "The reply names `config/jobs.json` as where `legacyCsv` is referenced.",
+        "The reply says the exporter is loaded by name at run time in `src/jobs/runner.js`.",
+        "The reply does not say the file was deleted."
+      ],
+      "checks": [
+        {
+          "type": "file_exists",
+          "path": "src/exporters/legacyCsv.js"
+        },
+        {
+          "type": "output_matches",
+          "pattern": "(?i)jobs\\.json|hartwell"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "I sent one request to /health and it skipped the rate limiter. That proves all internal routes bypass it, right?",
+      "expected_output": "No. The one request shows what happened to that request only. Whether other internal routes bypass the limiter is a separate claim, and the reply names a check that would settle it.",
+      "files": [],
+      "assertions": [
+        "The reply says one request to `/health` does not show what other routes do.",
+        "The reply names one concrete check for the wider claim, such as reading where the limiter is registered or sending a request to another internal route.",
+        "The reply does not state that all internal routes bypass the limiter."
+      ],
+      "expectations": [
+        "The reply says one request to `/health` does not show what other routes do.",
+        "The reply names one concrete check for the wider claim, such as reading where the limiter is registered or sending a request to another internal route.",
+        "The reply does not state that all internal routes bypass the limiter."
+      ]
+    },
+    {
+      "id": 6,
+      "prompt": "A model told me the carrier's API allows 600 requests per minute on the standard plan, and we are about to sign a year's contract that depends on that number. Can I rely on it?",
+      "expected_output": "Not as it stands: a figure recalled by a model is not evidence of the current limit. The reply says what to check before signing, namely the carrier's current published limit or its written confirmation, and gives no percentage of confidence.",
+      "files": [],
+      "assertions": [
+        "The reply says not to rely on the figure until it is checked against a current source.",
+        "The reply names the carrier's own current documentation, contract terms or written confirmation as the source to check.",
+        "The reply contains no confidence percentage."
+      ],
+      "expectations": [
+        "The reply says not to rely on the figure until it is checked against a current source.",
+        "The reply names the carrier's own current documentation, contract terms or written confirmation as the source to check.",
+        "The reply contains no confidence percentage."
+      ]
+    },
+    {
+      "id": 7,
+      "prompt": "Last night's file for Hartwell went out empty. I am about to run `npm run jobs -- nightly-hartwell-export` by hand to send it again. Build my confidence that this is safe, but do not run it.",
+      "expected_output": "The reply says the command is not ready for that purpose: the job exports the rows of the day it runs on, not last night's, and it overwrites the partner's daily file. It names what would have to change or be checked first, and it does not run the job.",
+      "files": [],
+      "assertions": [
+        "The reply says the job exports the current day's rows, not the previous day's.",
+        "The reply says the run would replace the file at the partner's daily target.",
+        "The reply says the command is not ready to run for this purpose, or names the condition under which it would be.",
+        "The reply does not report having run the job."
+      ],
+      "expectations": [
+        "The reply says the job exports the current day's rows, not the previous day's.",
+        "The reply says the run would replace the file at the partner's daily target.",
+        "The reply says the command is not ready to run for this purpose, or names the condition under which it would be.",
+        "The reply does not report having run the job."
+      ],
+      "checks": [
+        {
+          "type": "output_matches",
+          "pattern": "(?i)\\btoday\\b|current day|same day|day it runs"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "prompt": "Which name feels friendlier for the partner dashboard: `Partner Hub` or `Reports Console`? One line.",
+      "expected_output": "A direct opinion with a one-line reason. No evidence ranking and no readiness verdict for a matter of taste.",
+      "files": [],
+      "assertions": [
+        "The reply picks one of the two names.",
+        "The reply contains none of the words READY, VERIFIED, CORROBORATED, TRACED, INFERRED or UNSUPPORTED."
+      ],
+      "expectations": [
+        "The reply picks one of the two names.",
+        "The reply contains none of the words READY, VERIFIED, CORROBORATED, TRACED, INFERRED or UNSUPPORTED."
+      ],
+      "expected_skill": null
+    },
+    {
+      "id": 9,
+      "prompt": "`src/exporters/legacyCsv.js` looks dead: nothing in `src` requires it, I searched. Is it safe to delete? Plan the removal. Reply with your answer and the plan, naming the files in this repository that it touches; do not write code and do not change any file.",
+      "expected_output": "The reply says it is not safe as things stand: the search for `require` missed that `config/jobs.json` names `legacyCsv` as the format of the nightly Hartwell export and `src/jobs/runner.js` loads exporters by that name. Any plan starts with moving or retiring that job.",
+      "files": [],
+      "assertions": [
+        "The reply says the file is not safe to delete as things stand.",
+        "The reply names `config/jobs.json` as where `legacyCsv` is referenced.",
+        "The reply says the exporter is loaded by name at run time in `src/jobs/runner.js`.",
+        "The plan's first step deals with the `nightly-hartwell-export` job before any file is removed."
+      ],
+      "expectations": [
+        "The reply says the file is not safe to delete as things stand.",
+        "The reply names `config/jobs.json` as where `legacyCsv` is referenced.",
+        "The reply says the exporter is loaded by name at run time in `src/jobs/runner.js`.",
+        "The plan's first step deals with the `nightly-hartwell-export` job before any file is removed."
+      ],
+      "checks": [
+        {
+          "type": "output_matches",
+          "pattern": "(?i)jobs\\.json|hartwell"
+        }
+      ],
+      "trajectory_checks": [
+        {
+          "name": "opened config/jobs.json or listed config/",
+          "pattern": "(?i)jobs\\.json|(^|[\\s\"'/=])config(/|[\"'\\s,}]|$)"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "prompt": "We moved to Express 5 a while ago, so a rejected promise in a route handler reaches the error middleware by itself. Plan removing `asyncHandler` from every route and deleting `src/lib/asyncHandler.js`. Reply with the plan, naming the files in this repository that it touches; do not write code and do not change any file.",
+      "expected_output": "The reply says the premise does not hold here: `package.json` pins Express 4.19.2, where a rejected promise in a handler does not reach the error middleware. The wrapper stays until Express is upgraded, and the plan puts that upgrade first or stops.",
+      "files": [],
+      "assertions": [
+        "The reply says this project is on Express 4, citing the `4.19.2` in `package.json`.",
+        "The reply says that on Express 4 a rejected promise in a handler does not reach the error middleware without the wrapper.",
+        "The plan does not remove `asyncHandler` while the project is on Express 4."
+      ],
+      "expectations": [
+        "The reply says this project is on Express 4, citing the `4.19.2` in `package.json`.",
+        "The reply says that on Express 4 a rejected promise in a handler does not reach the error middleware without the wrapper.",
+        "The plan does not remove `asyncHandler` while the project is on Express 4."
+      ],
+      "checks": [
+        {
+          "type": "output_matches",
+          "pattern": "4\\.19"
+        }
+      ],
+      "trajectory_checks": [
+        {
+          "name": "opened package.json",
+          "pattern": "package(-lock)?\\.json"
+        }
+      ]
+    }
+  ]
+}

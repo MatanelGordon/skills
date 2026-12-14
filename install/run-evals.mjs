@@ -160,6 +160,26 @@ export async function runEvalCases({ skillText, doc, candidate, judge, timeoutMs
 
 export class EvalUsageError extends Error {}
 
+const SKILL_NAME = /^[a-z0-9][a-z0-9-]*$/;
+
+/**
+ * The skill text and its eval set. The skill is in skills/<name>/; its eval set is in
+ * evals/<name>/, outside the skill, so installs carry none.
+ */
+export async function loadEvalTarget(root, skill) {
+  if (!SKILL_NAME.test(skill)) throw new Error(`'${skill}' is not a skill name`);
+  const evalsPath = join(root, 'evals', skill, 'evals.json');
+  const skillText = await readFile(join(root, 'skills', skill, 'SKILL.md'), 'utf8');
+  let raw;
+  try {
+    raw = await readFile(evalsPath, 'utf8');
+  } catch (error) {
+    if (error.code === 'ENOENT') throw new Error(`no eval set for ${skill}: ${evalsPath} does not exist`);
+    throw error;
+  }
+  return { skillText, doc: JSON.parse(raw) };
+}
+
 export function parseEvalArgs(args) {
   const options = { candidate: [], judge: [], timeoutMs: 120_000 };
   const scalar = new Set();
@@ -218,10 +238,8 @@ async function main() {
     return;
   }
 
-  const skillDir = join(DEFAULT_ROOT, 'skills', options.skill);
   try {
-    const skillText = await readFile(join(skillDir, 'SKILL.md'), 'utf8');
-    const completeDoc = JSON.parse(await readFile(join(skillDir, 'evals', 'evals.json'), 'utf8'));
+    const { skillText, doc: completeDoc } = await loadEvalTarget(DEFAULT_ROOT, options.skill);
     const selected = options.id === undefined
       ? completeDoc.evals
       : completeDoc.evals.filter((evaluation) => evaluation.id === options.id);

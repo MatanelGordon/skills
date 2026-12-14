@@ -1,14 +1,21 @@
 #!/usr/bin/env node
 /** Repository validator: structure, executable syntax, eval schemas, and release docs. */
 import { readdir, readFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { existsSync, lstatSync } from 'node:fs';
 import { extname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { checkRetiredSkills } from './retired-skill-references.mjs';
 import { isEntryPoint } from './entry-point.mjs';
+import { AGENT_EVALS_FOLDER, checkRepositoryEvals } from './normalize-evals.mjs';
 
 const DEFAULT_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const ALLOWED_KEYS = new Set(['name', 'description', 'license', 'allowed-tools', 'metadata', 'compatibility']);
+// Every agent that has the skills installed reads them as one list. Claude Code
+// fits 8,000 characters of it at a 200K context window, and Codex falls back to
+// 8,000 when it does not know the window size. Both cut descriptions past that.
+const DESCRIPTION_MAX_CHARS = 300;
+const SKILL_LIST_MAX_CHARS = 8000;
 
 const has = (cmd) => spawnSync(cmd, ['--version'], { stdio: 'ignore' }).status === 0;
 const HAVE = { bash: has('bash'), python3: has('python3') };
@@ -27,11 +34,41 @@ function fencesBalanced(text) {
 }
 
 const idKeyCount = (text) => [...text.matchAll(/"id"\s*:/g)].length;
+/** What is at `path` without following a link: null when nothing is, a dangling link included as something. */
+const statsAt = (path) => {
+  try {
+    return lstatSync(path);
+  } catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null;
+    throw error;
+  }
+};
+const occupied = (path) => statsAt(path) !== null;
+const isFolder = (path) => statsAt(path)?.isDirectory() ?? false;
 const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const repositoryPath = (root, path) => relative(root, path).replaceAll('\\', '/');
 const extractFrontmatter = (text) => (
   /^---\r?\n([\s\S]*?)\r?\n---\r?\n/.exec(text)?.[1]?.replace(/\r\n?/g, '\n')
 );
+
+/**
+ * The description as one line, the way it is measured: a block scalar (`>`, `|`,
+ * with or without chomping or a comment) or a plain value continued on indented
+ * lines is joined with single spaces, and surrounding quotes are dropped.
+ */
+function readDescription(frontmatter) {
+  const match = /^description:[ \t]*(.*)\n?((?:[ \t]+.*(?:\n|$)|[ \t]*\n)*)/m.exec(frontmatter);
+  if (!match) return undefined;
+  const head = match[1].trim();
+  const continued = match[2].split('\n').map((line) => line.trim()).filter(Boolean);
+  const isBlock = /^[>|][-+0-9]*(?:[ \t]+#.*)?$/.test(head);
+  const text = (isBlock ? continued : [head, ...continued]).filter(Boolean).join(' ');
+  const quoted = /^(["'])([\s\S]*)\1$/.exec(text);
+  return (quoted ? quoted[2] : text) || undefined;
+}
+
+/** A skill's line in the list, in Codex's form: the longest, because it adds the file path. */
+const skillListLine = (name, description) => `- ${name}: ${description} (file: r0/${name}/SKILL.md)\n`;
 
 export async function validateRepository(root = DEFAULT_ROOT) {
   root = resolve(root);
@@ -40,7 +77,7 @@ export async function validateRepository(root = DEFAULT_ROOT) {
   const fail = (scope, message) => failures.push(`${scope}: ${message}`);
 
   if (!existsSync(skillsRoot)) {
-    return { failures: ['repository: skills/ missing'], skills: [], agentCount: 0 };
+    return { failures: ['repository: skills/ missing'], warnings: [], skills: [], agentCount: 0 };
   }
 
   const dirs = (await readdir(skillsRoot, { withFileTypes: true }))
@@ -81,6 +118,7 @@ export async function validateRepository(root = DEFAULT_ROOT) {
     }
   };
 
+  let skillListChars = 0;
   for (const dir of dirs) {
     const mdPath = join(skillsRoot, dir, 'SKILL.md');
     if (!existsSync(mdPath)) {
@@ -107,13 +145,13 @@ export async function validateRepository(root = DEFAULT_ROOT) {
       }
     }
 
-    const descBlock = /description:\s*>-?\s*\n((?:\s{2,}.*\n?)+)/.exec(fm)?.[1];
-    const desc = descBlock
-      ? descBlock.split('\n').map((line) => line.trim()).filter(Boolean).join(' ')
-      : /^description:\s*(.+)$/m.exec(fm)?.[1]?.trim();
+    const desc = readDescription(fm);
     if (!desc) fail(dir, 'missing description');
     else {
-      if (desc.length > 1024) fail(dir, `description ${desc.length} chars (max 1024)`);
+      skillListChars += skillListLine(dir, desc).length;
+      if (desc.length > DESCRIPTION_MAX_CHARS) {
+        fail(dir, `description ${desc.length} chars (max ${DESCRIPTION_MAX_CHARS}) — say when to use the skill first and cut the rest`);
+      }
       if (/[<>]/.test(desc)) fail(dir, 'description contains angle brackets');
     }
 
@@ -125,12 +163,29 @@ export async function validateRepository(root = DEFAULT_ROOT) {
     if (platform && !['darwin', 'linux', 'win32'].includes(platform)) fail(dir, `unknown platform '${platform}'`);
 
     await walk(dir, join(skillsRoot, dir));
+    // Eval sets are repository code too: the same syntax checks as when they lived in the skill.
+    const evalsDir = join(root, 'evals', dir);
+    if (isFolder(evalsDir)) await walk(dir, evalsDir);
   }
 
+  if (skillListChars > SKILL_LIST_MAX_CHARS) {
+    fail('skills', `names, paths and descriptions total ${skillListChars} chars (max ${SKILL_LIST_MAX_CHARS}) — a longer skill list gets cut by the agent`);
+  }
+
+  // Eval sets live in evals/<skill>/ and evals/agents/, outside everything the installer and
+  // the npm package deliver, and come back into a skill only in a staged copy (npm run eval:stage).
   for (const dir of dirs) {
-    const evalPath = join(skillsRoot, dir, 'evals', 'evals.json');
+    if (dir === AGENT_EVALS_FOLDER) fail(dir, `the name is reserved: evals/${AGENT_EVALS_FOLDER}/ holds the agents' eval sets`);
+    if (occupied(join(skillsRoot, dir, 'evals'))) {
+      fail(dir, `skills/${dir}/evals exists; eval sets live in evals/${dir}/ and are never installed (git mv skills/${dir}/evals evals/${dir}, or delete it if it only holds leftovers)`);
+    }
+    if (occupied(join(root, 'evals', dir)) && !isFolder(join(root, 'evals', dir))) {
+      fail(dir, `evals/${dir} is not a folder; an eval set must be a real folder, not a file or a link`);
+      continue;
+    }
+    const evalPath = join(root, 'evals', dir, 'evals.json');
     if (!existsSync(evalPath)) {
-      fail(dir, 'evals/evals.json missing — every skill needs a verification suite');
+      fail(dir, `evals/${dir}/evals.json missing — every skill needs a verification suite`);
       continue;
     }
     let raw;
@@ -161,6 +216,7 @@ export async function validateRepository(root = DEFAULT_ROOT) {
   }
 
   const agentsRoot = join(root, 'agents');
+  const agentEvalsRoot = join(root, 'evals', AGENT_EVALS_FOLDER);
   let agentCount = 0;
   if (existsSync(agentsRoot)) {
     for (const file of (await readdir(agentsRoot)).filter((name) => name.endsWith('.md'))) {
@@ -176,9 +232,10 @@ export async function validateRepository(root = DEFAULT_ROOT) {
       if (name !== file.replace(/\.md$/, '')) fail(label, `name '${name}' does not match filename`);
       if (!/^description:/m.test(fm)) fail(label, 'missing description');
       if (!fencesBalanced(text)) fail(label, 'unbalanced code fences');
-      const evalPath = join(agentsRoot, file.replace(/\.md$/, '.evals.json'));
+      const evalFile = file.replace(/\.md$/, '.evals.json');
+      const evalPath = join(agentEvalsRoot, evalFile);
       if (!existsSync(evalPath)) {
-        fail(label, 'missing paired .evals.json');
+        fail(label, `missing its eval set evals/${AGENT_EVALS_FOLDER}/${evalFile}`);
       } else {
         try {
           const raw = await readFile(evalPath, 'utf8');
@@ -190,7 +247,35 @@ export async function validateRepository(root = DEFAULT_ROOT) {
         }
       }
     }
+    for (const file of (await readdir(agentsRoot)).filter((name) => name.endsWith('.evals.json'))) {
+      fail(`agents/${file}`, `agent eval sets live in evals/${AGENT_EVALS_FOLDER}/ and are never shipped (git mv agents/${file} evals/${AGENT_EVALS_FOLDER}/)`);
+    }
   }
+
+  // An eval set whose skill or agent was removed or renamed is left behind in evals/.
+  const evalsRoot = join(root, 'evals');
+  if (isFolder(evalsRoot)) {
+    for (const entry of await readdir(evalsRoot, { withFileTypes: true })) {
+      if (entry.isFile() || entry.name === AGENT_EVALS_FOLDER || names.has(entry.name)) continue;
+      fail(`evals/${entry.name}`, `no skill skills/${entry.name}/ for this eval set; move it with its skill or delete it`);
+    }
+  }
+  if (occupied(agentEvalsRoot) && !isFolder(agentEvalsRoot)) {
+    fail(`evals/${AGENT_EVALS_FOLDER}`, 'not a folder; the agents\' eval sets must be in a real folder, not a file or a link');
+  }
+  if (isFolder(agentEvalsRoot)) {
+    for (const file of (await readdir(agentEvalsRoot)).filter((name) => name.endsWith('.evals.json')).sort()) {
+      const agent = file.slice(0, -'.evals.json'.length);
+      if (existsSync(join(agentsRoot, `${agent}.md`))) continue;
+      fail(`evals/${AGENT_EVALS_FOLDER}/${file}`, `no agent agents/${agent}.md for this eval set; move it with its agent or delete it`);
+    }
+  }
+
+  // The eval format standard (EVALS.md): errors stop an external runner from loading or
+  // grading a file; warnings are shortfalls that do not.
+  const evalFormat = await checkRepositoryEvals(root);
+  for (const { scope, message } of evalFormat.errors) fail(scope, message);
+  const warnings = evalFormat.warnings.map(({ scope, message }) => `${scope}: ${message}`);
 
   const readmePath = join(root, 'README.md');
   if (!existsSync(readmePath)) fail('README.md', 'missing');
@@ -229,9 +314,16 @@ export async function validateRepository(root = DEFAULT_ROOT) {
     }
   }
 
+  // A skill removed or renamed under skills/ must not still be named by a current file.
+  const retired = await checkRetiredSkills(root, dirs);
+  for (const { scope, message } of retired.problems) fail(scope, message);
+  // Printed by the CLI only (`invokedDirectly` is set below, before any call), so a
+  // run without git history says the check did not happen instead of passing quietly.
+  if (retired.notice && invokedDirectly) console.error(`  ⚠ ${retired.notice}`);
+
   const installRoot = join(root, 'install');
   if (existsSync(installRoot)) {
-    for (const file of ['install/index.mjs', 'install/validate.mjs', 'install/run-evals.mjs', 'install/entry-point.mjs']) {
+    for (const file of ['install/index.mjs', 'install/validate.mjs', 'install/run-evals.mjs', 'install/entry-point.mjs', 'install/eval-format.mjs', 'install/normalize-evals.mjs', 'install/stage-evals.mjs']) {
       const path = join(root, file);
       if (!existsSync(path)) {
         fail(file, 'missing');
@@ -252,12 +344,13 @@ export async function validateRepository(root = DEFAULT_ROOT) {
   const harnessesRoot = join(root, 'harnesses');
   if (existsSync(harnessesRoot)) await walk('harnesses', harnessesRoot);
 
-  return { failures, skills: dirs, agentCount };
+  return { failures, warnings, skills: dirs, agentCount };
 }
 
 const invokedDirectly = isEntryPoint(import.meta.url);
 if (invokedDirectly) {
   const result = await validateRepository();
+  for (const warning of result.warnings) console.error(`  ⚠ ${warning}`);
   for (const failure of result.failures) console.error(`  ✖ ${failure}`);
   if (result.failures.length) {
     console.error(`\n${result.failures.length} problem(s).`);

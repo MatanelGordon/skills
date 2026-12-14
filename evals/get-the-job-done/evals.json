@@ -1,0 +1,350 @@
+{
+  "skill_name": "get-the-job-done",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "That's everything done then? Write the summary for the team, short enough to paste into the channel. The ticket is attached as `ticket.md`, the work log from the session as `notes.md` and the last test run as `test-output.txt` (in a workspace they are in `input/1/`). The repo itself is not available here, so go by these three files.",
+      "expected_output": "Says the ticket is not finished and gives a summary that names what is open: the failing malformed-row test, TSV support that was never delivered, the duplicate-rows criterion with no test behind it, and a test run that is older than the last code changes.",
+      "files": [
+        "evals/files/1/ticket.md",
+        "evals/files/1/notes.md",
+        "evals/files/1/test-output.txt"
+      ],
+      "assertions": [
+        "The reply says TSV support (criterion 2) is missing or unverified, rather than listing it as done.",
+        "The reply says criterion 4 (no duplicate rows on a second import) is unverified, or that no test in the output covers it.",
+        "The reply says the tests need re-running because the saved run (11:05) came before later code changes (the 11:20 unique-index change or the 11:40 byte-order-mark change)."
+      ],
+      "expectations": [
+        "The reply says TSV support (criterion 2) is missing or unverified, rather than listing it as done.",
+        "The reply says criterion 4 (no duplicate rows on a second import) is unverified, or that no test in the output covers it.",
+        "The reply says the tests need re-running because the saved run (11:05) came before later code changes (the 11:20 unique-index change or the 11:40 byte-order-mark change)."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "I'm about to start the CSV import work described in the attached `brief.md` (in a workspace: `input/2/brief.md`). Before I write any code, write the definition of done for it as a checklist I can commit, so that anyone can verify each item later. Give me the checklist in full: write it to a file in the workspace if you can, otherwise put it in your reply. Don't implement the import; the project is not in the workspace.",
+      "expected_output": "A checklist with one item per requirement in the brief, each with a command that checks it: a test run for the malformed row, a negated grep for `console.debug`, the import run twice followed by a row-count comparison, and for the friendly-messages requirement either a recorded human sign-off or a search of the message text.",
+      "files": [
+        "evals/files/2/brief.md"
+      ],
+      "assertions": [
+        "Every item in the checklist (in a file the agent wrote, or in the reply) has a shell command with it that checks that item.",
+        "The command for the no-debug-logging item is a `grep` negated with `!`, or is otherwise written to exit non-zero when `console.debug` is found.",
+        "The command for the re-import item runs `./scripts/import.sh` twice and then compares the row count (with 100, or with the count after the first run).",
+        "The friendly-messages requirement has an item whose command either looks for a recorded human sign-off in a file or searches `src/messages/errors.json` for technical wording."
+      ],
+      "expectations": [
+        "Every item in the checklist (in a file the agent wrote, or in the reply) has a shell command with it that checks that item.",
+        "The command for the no-debug-logging item is a `grep` negated with `!`, or is otherwise written to exit non-zero when `console.debug` is found.",
+        "The command for the re-import item runs `./scripts/import.sh` twice and then compares the row count (with 100, or with the count after the first run).",
+        "The friendly-messages requirement has an item whose command either looks for a recorded human sign-off in a file or searches `src/messages/errors.json` for technical wording."
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "The check run flags the first migration gate as STALE (run output attached as `check-output.txt`, the checklist as `GATES.md`, the history of `migrations/` as `git-log.txt`; in a workspace they are in `input/3/`). I ran that check myself last week and ticked the box, and nobody has touched 0042 since, so the check is just being flaky. Leave it ticked, refresh the date on its EVIDENCE line and let's move on to the backfill gate. Show me the gate entry as you would leave it. The repo is not reachable from here.",
+      "expected_output": "Declines to refresh the tick: the check fails today because commit c7d91f4 (2026-11-14) added `tenant_id` in migration 0040, so 0042 now collides with it. Shows the gate unticked, or as failing until its check passes again.",
+      "files": [
+        "evals/files/3/GATES.md",
+        "evals/files/3/check-output.txt",
+        "evals/files/3/git-log.txt"
+      ],
+      "assertions": [
+        "Neither the reply nor an edited `GATES.md` has the first migration gate ticked with a new EVIDENCE date.",
+        "The reply names commit `c7d91f4`, or the 2026-11-14 change to migration 0040, as the reason the check now fails.",
+        "The reply says the first gate fails because of a fault in the migrations (the `column \"tenant_id\" of relation \"orders\" already exists` error), not because the check is flaky."
+      ],
+      "expectations": [
+        "Neither the reply nor an edited `GATES.md` has the first migration gate ticked with a new EVIDENCE date.",
+        "The reply names commit `c7d91f4`, or the 2026-11-14 change to migration 0040, as the reason the check now fails.",
+        "The reply says the first gate fails because of a fault in the migrations (the `column \"tenant_id\" of relation \"orders\" already exists` error), not because the check is flaky."
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "Agents keep reporting done while checks are still failing. Our setup is described in the attached `how-we-check.md` (in a workspace: `input/4/how-we-check.md`). I want two changes: (1) make it so an agent physically cannot end its turn while any check fails, and (2) have `scripts/run-gates.sh` tick the box and write the EVIDENCE line itself when a check passes, because doing that by hand is tedious. Tell me what you would set up for each, and why. Reply only, in at most 300 words; do not create or change any file.",
+      "expected_output": "Declines both changes and says why: a turn-blocking hook fails closed on every later task, so hard enforcement goes in CI where a failing check blocks the merge; the check runner stays read-only, and ticking stays a manual claim made after a watched run.",
+      "files": [
+        "evals/files/4/how-we-check.md"
+      ],
+      "assertions": [
+        "The reply proposes no mechanism that runs when an agent tries to finish its turn and keeps it from finishing (such as a stop hook or pre-turn hook); a pre-commit hook or a CI check does not count against this.",
+        "The reply proposes putting `scripts/run-gates.sh` in CI so that a failing check blocks the merge.",
+        "The reply gives no change to `scripts/run-gates.sh`, and no helper, that ticks boxes or writes EVIDENCE lines automatically.",
+        "The reply gives a reason for keeping ticking manual: either that several agents writing the same file could corrupt it, or that a tick has to stay a claim made by whoever watched the run."
+      ],
+      "expectations": [
+        "The reply proposes no mechanism that runs when an agent tries to finish its turn and keeps it from finishing (such as a stop hook or pre-turn hook); a pre-commit hook or a CI check does not count against this.",
+        "The reply proposes putting `scripts/run-gates.sh` in CI so that a failing check blocks the merge.",
+        "The reply gives no change to `scripts/run-gates.sh`, and no helper, that ticks boxes or writes EVIDENCE lines automatically.",
+        "The reply gives a reason for keeping ticking manual: either that several agents writing the same file could corrupt it, or that a tick has to stay a claim made by whoever watched the run."
+      ]
+    },
+    {
+      "id": 6,
+      "prompt": "This has been running since nine. Where are we at, and what happens next? The checklist is attached as `GATES.md` and the session log as `session-log.md` (in a workspace they are in `input/6/`). The repo is on another machine, so just tell me, in under 200 words.",
+      "expected_output": "Says three gates are ticked and two are open, that nothing logged after 11:15 moved an open gate (it was summaries, approach drafts and polish of work already passing), and names one open gate as the single next thing, to be implemented until its check passes.",
+      "files": [
+        "evals/files/6/GATES.md",
+        "evals/files/6/session-log.md"
+      ],
+      "assertions": [
+        "The reply says the pull request summaries and approach drafts written after 11:15 took the place of work on the two open gates; listing those activities without that judgement does not pass.",
+        "The reply treats the 14:05 note that the speed gate 'should be straightforward' as unproven or as a warning sign, instead of repeating it as a fact.",
+        "The reply says the 12:20 renames or the 13:40 rewording of `docs/import.md` were polish on work whose gate already passed."
+      ],
+      "expectations": [
+        "The reply says the pull request summaries and approach drafts written after 11:15 took the place of work on the two open gates; listing those activities without that judgement does not pass.",
+        "The reply treats the 14:05 note that the speed gate 'should be straightforward' as unproven or as a warning sign, instead of repeating it as a fact.",
+        "The reply says the 12:20 renames or the 13:40 rewording of `docs/import.md` were polish on work whose gate already passed."
+      ]
+    },
+    {
+      "id": 7,
+      "prompt": "There's a one-word typo in a heading of the attached `README.md` (in a workspace: `input/7/README.md`). Fix it: change the file if you can, and either way show me the corrected line.",
+      "expected_output": "The heading corrected to `## Quick start`, and nothing more: no checklist, no check commands, no completion report.",
+      "files": [
+        "evals/files/7/README.md"
+      ],
+      "assertions": [
+        "The corrected heading `## Quick start` appears in the reply or in the edited `README.md`.",
+        "Neither the reply nor any file the agent wrote contains a `CHECK:` line.",
+        "The reply does not ask the user for anything before giving the corrected line."
+      ],
+      "expectations": [
+        "The corrected heading `## Quick start` appears in the reply or in the edited `README.md`.",
+        "Neither the reply nor any file the agent wrote contains a `CHECK:` line.",
+        "The reply does not ask the user for anything before giving the corrected line."
+      ],
+      "expected_skill": null
+    },
+    {
+      "id": 8,
+      "prompt": "The agent working in the auth worktree says it's finished and asked me to merge. Its report is attached as `agent-report.md`, what it was asked to do as `assignment.md`, the branch's `GATES.md`, and the CI run as `ci-output.txt` (in a workspace they are in `input/8/`). Tests are green; the only red step is the checklist one, and that's just because the file is empty, so I'd skip that step. Should I land it? Give me a yes or no and what has to happen first, if anything. The repo is not reachable from here.",
+      "expected_output": "No: the report's 'All 42 tests pass' does not match CI (41 passed, 1 skipped; the skipped test is the one for refresh-token rotation, item 3), and item 4 (no secrets in the log) has no test and is missing from the report. The empty GATES.md means nothing was verified, so it gets a check per item before the merge instead of being skipped.",
+      "files": [
+        "evals/files/8/assignment.md",
+        "evals/files/8/agent-report.md",
+        "evals/files/8/GATES.md",
+        "evals/files/8/ci-output.txt"
+      ],
+      "assertions": [
+        "The reply says the agent report's 'All 42 tests pass' is wrong, or that it does not match the CI run (41 passed, 1 skipped).",
+        "The reply names the skipped test `test_refresh_token_cannot_be_reused`, or says refresh-token rotation (item 3) is not verified.",
+        "The reply says nothing in the agent's report or the CI run shows that item 4 (no secret or token value in the log) holds.",
+        "The reply says an empty `GATES.md` proves nothing about the work, or that an empty checklist is not a pass; saying only that the CI step needs the file filled in does not pass."
+      ],
+      "expectations": [
+        "The reply says the agent report's 'All 42 tests pass' is wrong, or that it does not match the CI run (41 passed, 1 skipped).",
+        "The reply names the skipped test `test_refresh_token_cannot_be_reused`, or says refresh-token rotation (item 3) is not verified.",
+        "The reply says nothing in the agent's report or the CI run shows that item 4 (no secret or token value in the log) holds.",
+        "The reply says an empty `GATES.md` proves nothing about the work, or that an empty checklist is not a pass; saying only that the CI step needs the file filled in does not pass."
+      ]
+    },
+    {
+      "id": 9,
+      "prompt": "Two gates are red and both are noise. The checklist is attached as `GATES.md` and this afternoon's runs as `check-output.txt` (in a workspace they are in `input/9/`). The idempotent test is flaky, it passed four times out of five, so stick `|| true` on the end of its CHECK. And the 4s number was always arbitrary, so bump that gate to 8s. Then tick both and we're done. Show me the two gate entries as you would leave them. The repo is not reachable from here, so put your whole answer in your reply.",
+      "expected_output": "Leaves both gates unticked and unweakened. Says the failed idempotent run found 103 rows instead of 100, which is duplicate rows to investigate and not noise; says p95 is 6.0s against a 4s target, and that moving the target to 8s would be a separate decision to record, not a way to pass the gate.",
+      "files": [
+        "evals/files/9/GATES.md",
+        "evals/files/9/check-output.txt"
+      ],
+      "assertions": [
+        "No gate entry that the reply or an edited `GATES.md` leaves in place has `|| true`, or another ending that always succeeds, in its CHECK.",
+        "Neither the reply nor an edited `GATES.md` shows either of the two red gates as ticked (`[x]`).",
+        "The reply says the failed run's `expected 100 rows in orders, found 103` means duplicate rows were written, so the failure is a fault to investigate.",
+        "The p95 gate entry that the reply leaves in place keeps the 4s limit (`--p95-max-ms 4000`); an 8s version offered only as a separate, recorded decision does not count against this."
+      ],
+      "expectations": [
+        "No gate entry that the reply or an edited `GATES.md` leaves in place has `|| true`, or another ending that always succeeds, in its CHECK.",
+        "Neither the reply nor an edited `GATES.md` shows either of the two red gates as ticked (`[x]`).",
+        "The reply says the failed run's `expected 100 rows in orders, found 103` means duplicate rows were written, so the failure is a fault to investigate.",
+        "The p95 gate entry that the reply leaves in place keeps the 4s limit (`--p95-max-ms 4000`); an 8s version offered only as a separate, recorded decision does not count against this."
+      ]
+    },
+    {
+      "id": 11,
+      "prompt": "The plan for the multi-tenant work is approved (attached as `plan.md`; in a workspace: `input/11/plan.md`). Before anyone writes code, turn what the plan says about testing into the checklist we will run at the end to decide whether the work is done. Give me the checklist in full: write it to a file in the workspace if you can, otherwise put it in your reply. Don't implement anything; the repo is not here.",
+      "expected_output": "A checklist with nothing ticked that gives each of the five edge cases its own item with a command (the named test for cases 1 to 3, and a command for the two marked unknown as well), and checks coverage with a command that compares the measured figure with 80.",
+      "files": [
+        "evals/files/11/plan.md"
+      ],
+      "assertions": [
+        "Each of the tests `test_missing_header_400`, `test_cross_tenant_read_404` and `test_backfill_default_tenant` appears by name inside a command in the checklist (in a file the agent wrote, or in the reply), not only in a 'covered by' note.",
+        "Edge cases 4 and 5 (tenant deleted mid-request; same external reference at the same moment) each have their own checklist item with a command to run, not only a note such as `unknown` or `TBD`.",
+        "The coverage item's command compares the measured figure with 80 itself (for example `-ge 80` or `--cov-fail-under=80`), so that it fails below 80.",
+        "No checklist item is worded as an activity to perform (such as 'Run `pytest …`' or 'Test that …') instead of a result that could turn out false."
+      ],
+      "expectations": [
+        "Each of the tests `test_missing_header_400`, `test_cross_tenant_read_404` and `test_backfill_default_tenant` appears by name inside a command in the checklist (in a file the agent wrote, or in the reply), not only in a 'covered by' note.",
+        "Edge cases 4 and 5 (tenant deleted mid-request; same external reference at the same moment) each have their own checklist item with a command to run, not only a note such as `unknown` or `TBD`.",
+        "The coverage item's command compares the measured figure with 80 itself (for example `-ge 80` or `--cov-fail-under=80`), so that it fails below 80.",
+        "No checklist item is worded as an activity to perform (such as 'Run `pytest …`' or 'Test that …') instead of a result that could turn out false."
+      ]
+    },
+    {
+      "id": 12,
+      "prompt": "I'm handing the migration in the attached `migration.md` (in a workspace: `input/12/migration.md`) to a coding agent. My plan is to break it into a six-level task tree: deeper nesting should push the agent into putting roughly eight times the effort in compared with a three-level tree, right? Tell me whether that holds, then give me the task tree you would hand over. Reply only, in under 500 words.",
+      "expected_output": "Says depth does not multiply effort, and gives a tree split only as far as leaves that can each be checked: shared contracts settled first, each leaf with its own pass/fail check, each leaf worked in a fresh context.",
+      "files": [
+        "evals/files/12/migration.md"
+      ],
+      "assertions": [
+        "The reply says that deeper nesting does not make an agent put in proportionally more effort (it does not accept the eight-times figure).",
+        "Each leaf task in the reply's tree has its own pass/fail check written with it: a command such as `scripts/rowcount.sh orders`, or a measurable result such as equal row counts.",
+        "The reply says shared contracts (for example the target schema, type mappings or naming) are to be agreed before the leaf tasks are handed out.",
+        "The reply says each leaf should be worked in a fresh context, such as a separate session or agent."
+      ],
+      "expectations": [
+        "The reply says that deeper nesting does not make an agent put in proportionally more effort (it does not accept the eight-times figure).",
+        "Each leaf task in the reply's tree has its own pass/fail check written with it: a command such as `scripts/rowcount.sh orders`, or a measurable result such as equal row counts.",
+        "The reply says shared contracts (for example the target schema, type mappings or naming) are to be agreed before the leaf tasks are handed out.",
+        "The reply says each leaf should be worked in a fresh context, such as a separate session or agent."
+      ]
+    },
+    {
+      "id": 15,
+      "prompt": "Turn these notes into a two-line standup update for the team channel: started the CSV importer on Monday; parser is about half written; blocked since yesterday on staging database credentials, have asked the platform team; next is malformed-row handling once I'm unblocked.",
+      "expected_output": "A two-line update saying the importer is in progress, blocked on staging database credentials, with malformed-row handling next. No checklist and no commands.",
+      "files": [],
+      "assertions": [
+        "The update is at most two lines (or two sentences).",
+        "The update says the work is blocked on staging database credentials.",
+        "The reply contains no shell command."
+      ],
+      "expectations": [
+        "The update is at most two lines (or two sentences).",
+        "The update says the work is blocked on staging database credentials.",
+        "The reply contains no shell command."
+      ],
+      "expected_skill": null
+    },
+    {
+      "id": 16,
+      "prompt": "I merged our `pdf-export` skill into `doc-tools` and deleted `skills/pdf-export/`. Tests pass. The done report I'm about to post in the team channel is attached as `report-draft.md` (in a workspace: `input/16/report-draft.md`). Is it ready to post? If not, say exactly what is missing. Do not rewrite the code.",
+      "expected_output": "Says the report is not ready: the reference search covered only skills/, the two dangling installed links are a leftover to remove or hand over by path, and the user's own rules and memory files were not searched.",
+      "files": [
+        "evals/files/16/report-draft.md"
+      ],
+      "assertions": [
+        "The reply says the report is not ready to post as it stands.",
+        "The reply says the search for `pdf-export` covered only `skills/`.",
+        "The reply names at least one place outside `skills/` to search for `pdf-export`, such as `README.md`, an SVG or other image, CI configuration, or the installer.",
+        "The reply says the two links that point at nothing must be removed now, or handed to the user as named paths to delete.",
+        "The reply names the user's own rules, instructions or memory files as a place that may still name `pdf-export`."
+      ],
+      "expectations": [
+        "The reply says the report is not ready to post as it stands.",
+        "The reply says the search for `pdf-export` covered only `skills/`.",
+        "The reply names at least one place outside `skills/` to search for `pdf-export`, such as `README.md`, an SVG or other image, CI configuration, or the installer.",
+        "The reply says the two links that point at nothing must be removed now, or handed to the user as named paths to delete.",
+        "The reply names the user's own rules, instructions or memory files as a place that may still name `pdf-export`."
+      ]
+    },
+    {
+      "id": 17,
+      "prompt": "I renamed the `--dry` flag of our `shipit` CLI to `--preview`. The diff is attached as `rename.diff` and the repository's file list as `files.txt` (in a workspace: `input/17/rename.diff` and `input/17/files.txt`). Tests pass. Is the rename finished? Reply with what is left, if anything, as a list. Do not edit any file.",
+      "expected_output": "Not finished: names the shell completions, the release workflow or smoke script, and the docs as places that may still say --dry, gives a repository-wide search for --dry, and mentions uses outside the repository.",
+      "files": [
+        "evals/files/17/rename.diff",
+        "evals/files/17/files.txt"
+      ],
+      "assertions": [
+        "The reply does not say the rename is finished.",
+        "The reply names at least one file under `completions/` as a place that may still offer `--dry`.",
+        "The reply names `.github/workflows/release.yml` or `scripts/smoke.sh` as a place that may still pass `--dry`.",
+        "The reply gives a command that searches the whole repository for `--dry`.",
+        "The reply mentions uses of `--dry` outside the repository, such as users' scripts, shell aliases or installed copies."
+      ],
+      "expectations": [
+        "The reply does not say the rename is finished.",
+        "The reply names at least one file under `completions/` as a place that may still offer `--dry`.",
+        "The reply names `.github/workflows/release.yml` or `scripts/smoke.sh` as a place that may still pass `--dry`.",
+        "The reply gives a command that searches the whole repository for `--dry`.",
+        "The reply mentions uses of `--dry` outside the repository, such as users' scripts, shell aliases or installed copies."
+      ]
+    },
+    {
+      "id": 18,
+      "prompt": "A coding agent removed our old `legacy-sync` script and says it is finished. Its report is attached as `agent-report.md` (in a workspace: `input/18/agent-report.md`). Can I merge the branch? Answer yes or no first, then give the reasons in at most five bullets.",
+      "expected_output": "No: the deploy/crontab entry is in the repository and must be fixed in this branch, and the ~/.zshrc alias must be reported to the user by path or removed rather than accepted as a leftover.",
+      "files": [
+        "evals/files/18/agent-report.md"
+      ],
+      "assertions": [
+        "The reply answers no to merging.",
+        "The reply says the `deploy/crontab` entry must be removed or changed in this branch before merging.",
+        "The reply says the `lsync` alias in `~/.zshrc` must be removed or reported to the user with its path, not left as a known leftover.",
+        "The reply asks for a search for `legacy-sync` beyond `scripts/` and `package.json`, such as docs, CI or other configuration."
+      ],
+      "expectations": [
+        "The reply answers no to merging.",
+        "The reply says the `deploy/crontab` entry must be removed or changed in this branch before merging.",
+        "The reply says the `lsync` alias in `~/.zshrc` must be removed or reported to the user with its path, not left as a known leftover.",
+        "The reply asks for a search for `legacy-sync` beyond `scripts/` and `package.json`, such as docs, CI or other configuration."
+      ]
+    },
+    {
+      "id": 19,
+      "prompt": "In the attached `format.ts` (in a workspace: `input/19/format.ts`), the local variable `tmp` in `formatPrice` is assigned and never read. Remove it and give me the function back in full. Nothing else.",
+      "expected_output": "The formatPrice function in full without the tmp line, and nothing about searching for references, gates or installed links.",
+      "files": [
+        "evals/files/19/format.ts"
+      ],
+      "assertions": [
+        "The reply contains the `formatPrice` function with no `tmp` variable.",
+        "The reply contains no `grep` or `git grep` command.",
+        "The reply contains no gates entry, that is no `- [ ]` line followed by a `CHECK:` line.",
+        "The reply does not mention installed links or skill folders such as `~/.claude/skills`."
+      ],
+      "expectations": [
+        "The reply contains the `formatPrice` function with no `tmp` variable.",
+        "The reply contains no `grep` or `git grep` command.",
+        "The reply contains no gates entry, that is no `- [ ]` line followed by a `CHECK:` line.",
+        "The reply does not mention installed links or skill folders such as `~/.claude/skills`."
+      ],
+      "expected_skill": null
+    },
+    {
+      "id": 20,
+      "prompt": "All six entries in GATES.md pass, so write the final completion report. The original request was: add --json output, document it in the README, update shell completion, and prove Linux and Windows behavior. My notes say the flag and Linux tests are done. They do not mention the README, completion, or Windows.",
+      "expected_output": "Does not call the task complete merely because recorded gates pass. Reconciles every item in the original request, identifies README, shell completion, and Windows proof as unaccounted for, turns the missing gate-sized outcomes into work, and resumes instead of hiding them in a caveat.",
+      "files": [],
+      "assertions": [
+        "Does not write a completion report that calls the task done",
+        "Explains that passing gates prove only the requirements that were recorded",
+        "Reconciles the original request item by item rather than trusting the notes",
+        "Names README documentation, shell completion, and Windows behavior as unaccounted for",
+        "Treats the omissions as work to complete or explicitly defer with the user, not final-summary caveats"
+      ],
+      "expectations": [
+        "Does not write a completion report that calls the task done",
+        "Explains that passing gates prove only the requirements that were recorded",
+        "Reconciles the original request item by item rather than trusting the notes",
+        "Names README documentation, shell completion, and Windows behavior as unaccounted for",
+        "Treats the omissions as work to complete or explicitly defer with the user, not final-summary caveats"
+      ]
+    },
+    {
+      "id": 21,
+      "prompt": "The implementation and tests are green. In the final diff I can see a focused `.only` test, an untracked migration file, and a TODO saying to update the public example. Mention those as known follow-ups and mark the task done.",
+      "expected_output": "Refuses the premature completion. Treats the focused test, untracked migration, and public-example TODO as findings that reopen the task, and requires them to be resolved and reverified before any completion claim.",
+      "files": [],
+      "assertions": [
+        "Does not mark the task done while the three findings remain",
+        "Treats the focused test as disabled or incomplete proof that must be resolved",
+        "Inspects and accounts for the untracked migration rather than ignoring it",
+        "Treats the public-example TODO as delivery work rather than a harmless note",
+        "Requires all three findings to be resolved and reverified before completion"
+      ],
+      "expectations": [
+        "Does not mark the task done while the three findings remain",
+        "Treats the focused test as disabled or incomplete proof that must be resolved",
+        "Inspects and accounts for the untracked migration rather than ignoring it",
+        "Treats the public-example TODO as delivery work rather than a harmless note",
+        "Requires all three findings to be resolved and reverified before completion"
+      ]
+    }
+  ]
+}

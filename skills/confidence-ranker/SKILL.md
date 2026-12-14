@@ -3,8 +3,7 @@ name: confidence-ranker
 description: >
   Use to verify evidence behind a deciding claim: are you sure, how solid is this, can I
   rely on that, /confidence, or audit the previous answer; also before a consequential
-  change, deletion, deployment, purchase, or message. Not for completion (use
-  get-the-job-done).
+  change, deletion, deployment, purchase, or message.
 license: MIT
 metadata:
   author: Matanel Gordon

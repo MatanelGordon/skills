@@ -289,8 +289,16 @@ below, one section each, in merge order.
   (`config.yml`, `grader.py`, `environment/`, `files/shared/`) and the
   per-case `trajectory_checks` key, and two tests pin that the normaliser and
   the validator leave them alone.
+- **The validator's total limit now counts the whole skill list.** It replaces
+  the 7,500-character limit on description text from #8, which left out the
+  names and file paths agents also list, so a list over budget could pass.
+  `npm run validate` now fails above 8,000 characters in Codex's form, the
+  longer of the two.
+- Removed the pointers to sibling skills from the descriptions of
+  `confidence-ranker`, `council` and `ux`, which brings the list from 8,129 to
+  7,974 characters. The routing figures above were measured before this change.
 - Combined figures, which the notes of each pull request above predate: 25
-  skills, and 6,775 description characters for all of them together.
+  skills, and 6,620 description characters for all of them together.
 
 ## 1.22.1 — 2026-11-21
 

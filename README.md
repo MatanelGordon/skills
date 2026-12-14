@@ -388,10 +388,11 @@ metadata:
 
 The description is the trigger: describe situations, not features, and put
 them first, because some agents show only the first 60 or so characters. Keep
-it to 300 characters: `npm run validate` fails a longer one, and fails the
-collection once all descriptions together reach 7,500, which keeps them under
-the roughly 8,000 characters Claude Code and Codex fit in their skill list
-before they start dropping descriptions.
+it to 300 characters: `npm run validate` fails a longer one. It also fails the
+collection when the whole list, with names and file paths, passes 8,000
+characters. That is what Claude Code fits at a 200K context window, and what
+Codex falls back to when it does not know the window size. Past it, both cut
+descriptions.
 
 The `metadata` block is free-form. This repo uses it for `requires` (prose,
 shown after install), `depends` (read by the installer), and `platform` (gates

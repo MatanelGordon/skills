@@ -3,8 +3,7 @@ name: council
 description: >
   Use to pressure-test architecture choices through isolated subagents: consequential,
   hard to reverse, and 2-5 real options with a trade-off. Automatic when those gates
-  hold; broader strategy needs an explicit Council request. Not for option tables (use
-  critical-thinking) or plans (use deep-plan).
+  hold; broader strategy needs an explicit Council request.
 license: MIT
 metadata:
   author: Matanel Gordon

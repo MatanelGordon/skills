@@ -11,10 +11,11 @@ import { AGENT_EVALS_FOLDER, checkRepositoryEvals } from './normalize-evals.mjs'
 
 const DEFAULT_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const ALLOWED_KEYS = new Set(['name', 'description', 'license', 'allowed-tools', 'metadata', 'compatibility']);
-// Descriptions are read as one list by every agent that has the skills installed.
-// Claude Code and Codex fit about 8,000 characters of it and cut the rest.
+// Every agent that has the skills installed reads them as one list. Claude Code
+// fits 8,000 characters of it at a 200K context window, and Codex falls back to
+// 8,000 when it does not know the window size. Both cut descriptions past that.
 const DESCRIPTION_MAX_CHARS = 300;
-const DESCRIPTIONS_TOTAL_LIMIT = 7500;
+const SKILL_LIST_MAX_CHARS = 8000;
 
 const has = (cmd) => spawnSync(cmd, ['--version'], { stdio: 'ignore' }).status === 0;
 const HAVE = { bash: has('bash'), python3: has('python3') };
@@ -66,6 +67,9 @@ function readDescription(frontmatter) {
   return (quoted ? quoted[2] : text) || undefined;
 }
 
+/** A skill's line in the list, in Codex's form: the longest, because it adds the file path. */
+const skillListLine = (name, description) => `- ${name}: ${description} (file: r0/${name}/SKILL.md)\n`;
+
 export async function validateRepository(root = DEFAULT_ROOT) {
   root = resolve(root);
   const skillsRoot = join(root, 'skills');
@@ -114,7 +118,7 @@ export async function validateRepository(root = DEFAULT_ROOT) {
     }
   };
 
-  let descriptionChars = 0;
+  let skillListChars = 0;
   for (const dir of dirs) {
     const mdPath = join(skillsRoot, dir, 'SKILL.md');
     if (!existsSync(mdPath)) {
@@ -144,7 +148,7 @@ export async function validateRepository(root = DEFAULT_ROOT) {
     const desc = readDescription(fm);
     if (!desc) fail(dir, 'missing description');
     else {
-      descriptionChars += desc.length;
+      skillListChars += skillListLine(dir, desc).length;
       if (desc.length > DESCRIPTION_MAX_CHARS) {
         fail(dir, `description ${desc.length} chars (max ${DESCRIPTION_MAX_CHARS}) — say when to use the skill first and cut the rest`);
       }
@@ -164,8 +168,8 @@ export async function validateRepository(root = DEFAULT_ROOT) {
     if (isFolder(evalsDir)) await walk(dir, evalsDir);
   }
 
-  if (descriptionChars >= DESCRIPTIONS_TOTAL_LIMIT) {
-    fail('skills', `descriptions total ${descriptionChars} chars (must stay under ${DESCRIPTIONS_TOTAL_LIMIT}) — a longer skill list gets cut by the agent`);
+  if (skillListChars > SKILL_LIST_MAX_CHARS) {
+    fail('skills', `names, paths and descriptions total ${skillListChars} chars (max ${SKILL_LIST_MAX_CHARS}) — a longer skill list gets cut by the agent`);
   }
 
   // Eval sets live in evals/<skill>/ and evals/agents/, outside everything the installer and

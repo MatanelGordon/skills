@@ -179,26 +179,35 @@ test('validator reports an empty description as missing, not as the next key', a
   assert.deepEqual(await descriptionFailures(root), ['valid-skill: missing description']);
 });
 
-test('validator keeps all descriptions together under 7,500 characters', async () => {
-  const writeSkills = async (lastLength) => {
+test('validator keeps the whole skill list, names and paths included, within 8,000 characters', async () => {
+  // A listed line costs the description plus 26 characters and the name twice:
+  // "- name: description (file: r0/name/SKILL.md)" and its newline.
+  // 23 fillers (8-character names, 300-character descriptions) take 7,866;
+  // valid-skill takes 48 more than its description.
+  const writeSkills = async (lastLength, fillerPrefix = 'skill') => {
     const root = await writeValidRepo();
     await writeSkill(root, 'valid-skill', folded(descriptionOf(lastLength)));
-    for (let index = 1; index <= 24; index++) {
-      await writeSkill(root, `skill-${String(index).padStart(2, '0')}`, folded(descriptionOf(300)));
+    for (let index = 1; index <= 23; index++) {
+      await writeSkill(root, `${fillerPrefix}-${String(index).padStart(2, '0')}`, folded(descriptionOf(300)));
     }
     return root;
   };
 
-  assert.deepEqual(await descriptionFailures(await writeSkills(299)), []);
+  assert.deepEqual(await descriptionFailures(await writeSkills(86)), []);
 
-  const atBudget = await descriptionFailures(await writeSkills(300));
-  assert.equal(atBudget.length, 1, atBudget.join('\n'));
-  assert.match(atBudget[0], /^skills: descriptions total 7500 chars \(must stay under 7500\)/);
+  const overBudget = await descriptionFailures(await writeSkills(87));
+  assert.equal(overBudget.length, 1, overBudget.join('\n'));
+  assert.match(overBudget[0], /^skills: names, paths and descriptions total 8001 chars \(max 8000\)/);
+
+  // Same descriptions, names one character longer: each name counts twice.
+  const longerNames = await descriptionFailures(await writeSkills(86, 'skills'));
+  assert.equal(longerNames.length, 1, longerNames.join('\n'));
+  assert.match(longerNames[0], /^skills: names, paths and descriptions total 8046 chars/);
 
   // A description over its own limit still counts toward the total.
-  const overLimit = await descriptionFailures(await writeSkills(301));
-  assert.equal(overLimit.length, 2, overLimit.join('\n'));
-  assert.match(overLimit.join('\n'), /^skills: descriptions total 7501 chars/m);
+  const overBoth = await descriptionFailures(await writeSkills(301));
+  assert.equal(overBoth.length, 2, overBoth.join('\n'));
+  assert.match(overBoth.join('\n'), /^skills: names, paths and descriptions total 8215 chars/m);
 });
 
 test('validator detects duplicate id keys hidden by JSON.parse', async () => {

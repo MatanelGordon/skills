@@ -162,6 +162,7 @@ flowchart LR
     Gate -- "Pass 4 unresolved" --> Escalate["Stop and escalate<br/>No completion claim"]
     Gate -- "Yes" --> Clear["Review cleared"]
     Clear --> Verify["6. Verify<br/>Clean tests, diff and sweep"]
+    Verify -- "Sweep changed production code" --> Review
     Verify --> Commit["7. Commit with why"]
     Clear -.-> Mutation["Optional mutation testing<br/>Explicit request or critical logic plus budget"]
     Mutation -.-> Verify
@@ -194,7 +195,8 @@ flowchart LR
    `get-the-job-done` then runs two independent forgotten-work passes: reconcile
    every item in the original request, and sweep status/diff plus the applicable
    delivery surfaces. A finding reopens the task; after the fix, both passes run
-   again.
+   again. If the fix changed production code, it goes back through review first,
+   within the same four-pass cap.
    If mutation testing was selected, import paths rather than candidate history
    and rerun its agreed proofs. Incomplete evidence stops that optional stage
    for a user risk decision; it is never reported as complete.

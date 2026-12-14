@@ -16,6 +16,10 @@
   metadata, platform variants, and temporary markers for code changes; the
   actual output or external state for other work. A finding reopens the task and
   both passes repeat after the fix.
+- Closed a gap between that sweep and `development-workflow`'s review gate:
+  production code changed by the sweep after review cleared now gets another
+  review pass, within the same four-pass cap. When all four passes are used, the
+  agent stops and asks the user.
 - Added behavioral eval cases for green gates that omitted requirements and a
   green implementation that still contains focused tests, untracked delivery
   files, and TODO work. Installer integration tests cover native paths,

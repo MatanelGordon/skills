@@ -481,11 +481,13 @@ test('pinned adapter examples contain executable version and scoping commands', 
 
 test('workflow policy keeps hardening default and mutation opt-in with discriminating evals', async () => {
   const root = dirname(skillRoot);
+  // Eval sets live outside the skills, in evals/<skill>/ at the repository root.
+  const evalSet = async (skill) => JSON.parse(await readFile(join(dirname(root), 'evals', skill, 'evals.json'), 'utf8'));
   const workflow = await readFile(join(root, 'development-workflow', 'SKILL.md'), 'utf8');
   const mutation = await readFile(join(skillRoot, 'SKILL.md'), 'utf8');
-  const workflowEvals = JSON.parse(await readFile(join(root, 'development-workflow', 'evals', 'evals.json'), 'utf8'));
-  const mutationEvals = JSON.parse(await readFile(join(skillRoot, 'evals', 'evals.json'), 'utf8'));
-  const hardeningEvals = JSON.parse(await readFile(join(root, 'test-hardening', 'evals', 'evals.json'), 'utf8'));
+  const workflowEvals = await evalSet('development-workflow');
+  const mutationEvals = await evalSet('mutation-testing');
+  const hardeningEvals = await evalSet('test-hardening');
   assert.match(workflow, /Test hardening — default for executable features/);
   assert.match(workflow, /Mutation testing is separate and opt-in/);
   assert.match(workflow, /engine is already configured[\s\S]*approved budget[\s\S]*critical decision/);

@@ -245,8 +245,8 @@ test('scoreRun fails loudly on a trial whose case is not in the dataset', async 
 test('parseArgs takes run folders, with --cases and --json in any position', () => {
   assert.deepEqual(parseArgs(['runs/adr/1']), { runDirs: ['runs/adr/1'], casesPath: undefined, asJson: false });
   assert.deepEqual(
-    parseArgs(['--json', 'runs/a', '--cases', 'skills/adr/evals/evals.json', 'runs/b']),
-    { runDirs: ['runs/a', 'runs/b'], casesPath: 'skills/adr/evals/evals.json', asJson: true },
+    parseArgs(['--json', 'runs/a', '--cases', 'evals/adr/evals.json', 'runs/b']),
+    { runDirs: ['runs/a', 'runs/b'], casesPath: 'evals/adr/evals.json', asJson: true },
   );
 });
 

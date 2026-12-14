@@ -418,7 +418,8 @@ test('checkPlanDir throws a usage error when the folder is missing or is a file'
 });
 
 test('the plan, review and diagram shipped as eval fixtures meet the contract', () => {
-  const fixture = fileURLToPath(new URL('../evals/files/shared/export-queue', import.meta.url));
+  // The skill's eval set lives outside it, in evals/visual-plan/ at the repository root.
+  const fixture = fileURLToPath(new URL('../../../evals/visual-plan/files/shared/export-queue', import.meta.url));
   const result = checkPlanDir(fixture);
   assert.deepEqual(result.findings, []);
   assert.deepEqual(result.ids, ['Q1', 'Q2', 'ADR-0007']);

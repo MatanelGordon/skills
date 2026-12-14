@@ -195,7 +195,7 @@ test('npm run validate on an export without .git warns that the retired-skill ch
   await put(root, 'CHANGELOG.md', '# Changelog\n\n## 1.0.0 — 2026-11-24\n');
   await put(root, 'README.md', '# fixture\n[keep-me](skills/keep-me/SKILL.md)\n');
   await put(root, 'skills/keep-me/SKILL.md', skillText('keep-me'));
-  await put(root, 'skills/keep-me/evals/evals.json', JSON.stringify({
+  await put(root, 'evals/keep-me/evals.json', JSON.stringify({
     skill_name: 'keep-me',
     evals: [{ id: 1, prompt: 'Do it', expected_output: 'Done', files: [], assertions: ['It is done'], expectations: ['It is done'] }],
   }));
@@ -215,7 +215,7 @@ test('npm run validate fails on a current file that names a removed skill', asyn
   await put(root, 'package.json', JSON.stringify({ name: 'fixture', version: '1.0.0' }));
   await put(root, 'CHANGELOG.md', '# Changelog\n\n## 1.0.0 — 2026-11-24\n\n- Removed `old-thing`.\n');
   await put(root, 'README.md', '# fixture\n[keep-me](skills/keep-me/SKILL.md)\nSee also `old-thing`.\n');
-  await put(root, 'skills/keep-me/evals/evals.json', JSON.stringify({
+  await put(root, 'evals/keep-me/evals.json', JSON.stringify({
     skill_name: 'keep-me',
     evals: [{ id: 1, prompt: 'Do it', expected_output: 'Done', files: [], assertions: ['It is done'], expectations: ['It is done'] }],
   }));

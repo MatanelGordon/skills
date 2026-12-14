@@ -33,7 +33,8 @@ const EVALUATOR_CONTROL_FILES = new Set([
 // eslint-disable-next-line no-control-regex
 const WINDOWS_FORBIDDEN_CHARACTERS = /[<>:"|?*\\\u0000-\u001f]/;
 const WINDOWS_RESERVED_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
-// install/run-tests.mjs runs every *.test.mjs under skills/, fixtures included.
+// A fixture named like a Node test runs as one under any test runner pointed at a skills/ tree, and a
+// staged copy (npm run eval:stage) puts every fixture back inside its skill folder.
 const REPO_TEST_FILE = /\.test\.mjs$/;
 const MISSING = Object.freeze({ kind: 'missing' });
 const nothingExists = () => MISSING;
@@ -321,7 +322,7 @@ function fixtureErrors(path, entryIndex, lookup) {
   if (!path.startsWith(`${FIXTURE_ROOT}/`)) return [`${where} must start with ${FIXTURE_ROOT}/`];
   if (path.split('/').includes('..')) return [`${where} must not contain ..`];
   if (!path.split('/').every(isPortableName)) return [`${where} is not a valid file name on Windows`];
-  if (REPO_TEST_FILE.test(path)) return [`${where} would be run by npm test; rename it (for example add .txt)`];
+  if (REPO_TEST_FILE.test(path)) return [`${where} is named like a test file and would run as one in a staged copy; rename it (for example add .txt)`];
   const found = lookup(path);
   if (found.kind === 'missing') return [`${where} does not exist`];
   if (found.kind !== 'file') return [`${where} is not a regular file`];

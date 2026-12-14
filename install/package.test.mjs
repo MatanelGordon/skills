@@ -36,7 +36,7 @@ test('root test discovery is portable and excludes separately provisioned suites
   }
 });
 
-test('npm package manifest is an allowlist and excludes sanctioned scratch trees', async () => {
+test('npm package manifest is an allowlist, ships no eval material, and excludes sanctioned scratch trees', async () => {
   const root = resolve('.');
   const scratch = join(root, 'skills', 'package-test-workspace');
   const cache = await mkdtemp(join(tmpdir(), 'skills-npm-cache-'));
@@ -62,6 +62,10 @@ test('npm package manifest is an allowlist and excludes sanctioned scratch trees
     assert(!paths.some((path) => path.startsWith('skills/package-test-workspace/')), paths.join('\n'));
     assert(!paths.some((path) => path.startsWith('.github/')), paths.join('\n'));
     assert(!paths.some((path) => path.startsWith('tools/browser-capture/node_modules/')), paths.join('\n'));
+    // Eval sets live in evals/ at the repository root and never ship: whoever installs a skill
+    // gets what the agent reads, not the fixture projects that test it.
+    const evalMaterial = paths.filter((path) => path.split('/').includes('evals') || path.endsWith('.evals.json'));
+    assert.deepEqual(evalMaterial, [], `${evalMaterial.length} eval files would ship`);
     for (const required of [
       'install/index.mjs',
       'install/entry-point.mjs',
@@ -70,7 +74,6 @@ test('npm package manifest is an allowlist and excludes sanctioned scratch trees
       'install/run-evals.mjs',
       'agents/code-archaeologist.md',
       'skills/adr/SKILL.md',
-      'skills/adr/evals/evals.json',
       'tools/browser-capture/cli.mjs',
       'tools/browser-capture/test.mjs',
       'tools/browser-capture/package.json',

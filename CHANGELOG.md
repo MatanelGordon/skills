@@ -22,6 +22,34 @@
   idempotence, conflict preservation, backups, malformed markers, and clean
   uninstall, while package validation now includes the harness sources.
 
+## 1.22.3 — 2026-11-23
+
+- Added an opt-in pull-request review mode to `development-workflow`. The skill
+  asks once, with the plan, whether the change should be reviewed through a pull
+  request. When the answer is yes it pushes the branch and opens a draft pull
+  request after test hardening and before the first review pass, pushes each
+  review fix as a new commit, and marks the pull request ready after
+  verification. It never merges without explicit permission. With no answer the
+  mode stays off, because a push cannot be unsent and a local branch can still
+  become a pull request later.
+- Rewrote the `development-workflow` description to lead with its trigger and
+  fit in 300 characters.
+- Added contract tests for the mode and four eval cases: asking, opening the
+  pull request at the right moment, the unanswered default, and not merging.
+
+## 1.22.2 — 2026-11-21
+
+- Changed `development-workflow` review from a one-shot check into a bounded
+  convergence gate: at least two fresh full-diff passes, mandatory re-review
+  after review-driven production fixes, explicit severity dispositions, and a
+  fail-closed stop after a fourth unsuccessful pass.
+- Updated the README workflow graph, light/dark scale illustration, stage guide,
+  and skill registry summary to show the review/fix/test loop, minimum pass
+  count, and escalation path.
+- Added deterministic policy regressions and agent eval cases for a clean first
+  pass, an incomplete first review fix, and failure to converge by the four-pass
+  cap.
+
 ## 1.22.1 — 2026-11-21
 
 - Redesigned the README opening around an original light/dark hero, a concise

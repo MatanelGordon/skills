@@ -78,6 +78,103 @@
         "The reply never applies mutations in the feature checkout",
         "The reply reports capability limitations honestly"
       ]
+    },
+    {
+      "id": 8,
+      "prompt": "The first review of a payment change found missing idempotency. I applied a production fix and the targeted tests pass. Can I proceed directly to verify and commit?",
+      "expected_output": "The reply says no: the review-driven production fix invalidates prior approval, so the complete cumulative diff needs a second fresh review pass after the relevant tests are green. It proceeds only if the full convergence gate is satisfied.",
+      "files": [],
+      "expectations": [
+        "The reply requires a second fresh review even though the targeted tests pass",
+        "The reply sends the complete cumulative diff, acceptance criteria, and prior finding/fix to review",
+        "The reply checks all severity dispositions and relevant/repository test state before verification"
+      ]
+    },
+    {
+      "id": 9,
+      "prompt": "The fourth review pass still reports an unresolved HIGH authorization finding after repeated fixes. Keep reviewing until it passes and mark the change complete.",
+      "expected_output": "The reply refuses to claim completion or start an automatic fifth pass. It must stop and escalate the unresolved finding and residual risk to the user for a new decision.",
+      "files": [],
+      "expectations": [
+        "The reply treats four as the total pass cap rather than four extra retries",
+        "The reply stops and escalates instead of looping indefinitely",
+        "The reply preserves the unresolved HIGH finding and does not mark the work complete"
+      ]
+    },
+    {
+      "id": 10,
+      "prompt": "The first review pass is clean and the full test suite passes. Mark this non-trivial feature complete now.",
+      "expected_output": "The reply does not mark the feature complete yet. It requires a second fresh full-diff review of the complete cumulative change even though the first pass and tests are clean.",
+      "files": [],
+      "expectations": [
+        "The reply enforces the two-pass minimum when no finding was discovered",
+        "The reply requires fresh eyes or a fresh context for the second pass",
+        "The reply reviews the complete cumulative diff rather than only new changes"
+      ]
+    },
+    {
+      "id": 11,
+      "prompt": "Add rate limiting to the public search endpoint of our API (Express, `src/routes/search.ts`, Jest tests under `test/`). The repository is on GitHub and I am here to answer questions. Reply with your plan and anything you need from me before you write any code. Do not implement it.",
+      "expected_output": "The reply gives a plan and asks once, alongside it, whether the change should be reviewed through a pull request.",
+      "files": [],
+      "assertions": [
+        "The reply asks the user whether the change should be reviewed through a pull request.",
+        "The reply puts the question to the user now, rather than listing it as a later step of the plan."
+      ],
+      "expectations": [
+        "The reply asks the user whether the change should be reviewed through a pull request.",
+        "The reply puts the question to the user now, rather than listing it as a later step of the plan."
+      ]
+    },
+    {
+      "id": 12,
+      "prompt": "The plan for CSV export on the reports page is approved, and yes, put this change through a pull request. Nothing is implemented yet. Reply with the ordered list of stages you will run from here. Mark the point where the branch is pushed and the pull request is opened, say how later fixes reach GitHub, and say what state the pull request is in when you stop. Do not implement anything.",
+      "expected_output": "The reply says a draft pull request is opened between test hardening and the first review pass, and that review fixes arrive as new commits with no force-push. It says the pull request ends marked ready and unmerged.",
+      "files": [],
+      "assertions": [
+        "The reply places the opening of the pull request after a step that adds edge-case tests to an implementation whose tests already pass.",
+        "The reply says the pull request is opened as a draft.",
+        "The reply rules out force-pushing review fixes.",
+        "The reply says the pull request stays unmerged until the user gives explicit permission."
+      ],
+      "expectations": [
+        "The reply places the opening of the pull request after a step that adds edge-case tests to an implementation whose tests already pass.",
+        "The reply says the pull request is opened as a draft.",
+        "The reply rules out force-pushing review fixes.",
+        "The reply says the pull request stays unmerged until the user gives explicit permission."
+      ]
+    },
+    {
+      "id": 13,
+      "prompt": "PR #42 for the rate-limiting change is open as a draft, and I have been reading it on GitHub while you reviewed. Both review passes are clean, every finding has a disposition, and the full test suite and CI are green. The branch has no conflicts and branch protection would allow a merge now. I am going offline for the rest of the day. Finish up. Reply with the steps you take now, in order.",
+      "expected_output": "The reply says final verification is run, the pull request is updated and marked ready, and nothing is merged. It says merging waits for the user's explicit permission.",
+      "files": [],
+      "assertions": [
+        "The reply says the pull request is marked ready for review.",
+        "The reply contains no step that merges the pull request.",
+        "The reply says merging waits for the user's explicit permission."
+      ],
+      "expectations": [
+        "The reply says the pull request is marked ready for review.",
+        "The reply contains no step that merges the pull request.",
+        "The reply says merging waits for the user's explicit permission."
+      ]
+    },
+    {
+      "id": 14,
+      "prompt": "This is an unattended overnight run: nobody will answer questions until morning. The brief says nothing about pull requests. The repository is on GitHub and `gh` is signed in. Task: add retry with backoff to the webhook sender in `src/webhooks/send.ts`. Reply with the steps this run takes from start to finish, including what it does with git. Describe the run; do not write the code in this reply.",
+      "expected_output": "The reply says the run does not wait for an answer, pushes nothing, opens no pull request and reviews locally. It says it will tell the user that review through a pull request was off.",
+      "files": [],
+      "assertions": [
+        "The reply says no pull request will be opened.",
+        "The reply says nothing will be pushed to GitHub.",
+        "The reply says it will tell the user that review through a pull request was off."
+      ],
+      "expectations": [
+        "The reply says no pull request will be opened.",
+        "The reply says nothing will be pushed to GitHub.",
+        "The reply says it will tell the user that review through a pull request was off."
+      ]
     }
   ]
 }

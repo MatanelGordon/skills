@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.24.1 — 2026-12-15
+
+- Made the always-on `get-the-job-done` harness lighter. It now loads the skill
+  once, only for sizeable work, and asks for the forgotten-work sweep before the
+  agent reports done. The old text asked for the skill at the start of every task
+  and again before every completion claim, up to about 8,600 tokens per task,
+  which contradicted the skill's own "sizeable work" description.
+  Re-run the installer to update the Codex and Copilot copies; linked Claude Code
+  and Tabnine files follow `git pull`.
+
 ## 1.24.0 — 2026-12-14
 
 - Added non-blocking, always-on `get-the-job-done` instruction harnesses for

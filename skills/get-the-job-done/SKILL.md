@@ -36,6 +36,15 @@ This is the same instinct as refusing to trust a subagent's `DONE`: a claim is
 not evidence. Applied to yourself, it means the last thing you do before
 reporting is re-run the checks, not re-read your own notes.
 
+## At task start
+
+Preserve the **original request** before paraphrases and implementation detail
+start replacing it in memory. Add later user amendments without erasing the
+original constraints. For work with real acceptance criteria, convert each
+observable outcome into a gate before implementation. For a trivial edit, keep
+the original request in view and skip the gates file; proportionality still
+applies even when an always-on harness loaded this skill.
+
 ## GATES.md
 
 A gate is a claim plus the command that proves it:
@@ -80,8 +89,11 @@ The checker ships with this skill, which lives in whichever agent's skills
 directory installed it — not in the repo you are working on. Locate it once:
 
 ```bash
-SK=$(ls -d "$HOME"/.claude/skills/get-the-job-done "$HOME"/.codex/skills/get-the-job-done \
-        "$HOME"/.copilot/skills/get-the-job-done "$HOME"/.agents/skills/get-the-job-done \
+CLAUDE_SKILLS_ROOT="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+CODEX_SKILLS_ROOT="${CODEX_HOME:-$HOME/.codex}"
+COPILOT_SKILLS_ROOT="${COPILOT_HOME:-$HOME/.copilot}"
+SK=$(ls -d "$CLAUDE_SKILLS_ROOT"/skills/get-the-job-done "$CODEX_SKILLS_ROOT"/skills/get-the-job-done \
+        "$COPILOT_SKILLS_ROOT"/skills/get-the-job-done "$HOME"/.agents/skills/get-the-job-done \
         "$HOME"/.tabnine/agent/skills/get-the-job-done 2>/dev/null | head -1)
 
 "$SK/scripts/gate-check.sh"                      # ./GATES.md, then ./gates/*.md
@@ -234,16 +246,60 @@ Long runs fail by turning into narration. Signals, in rough order of severity:
 
 The recovery is mechanical: name the single next unchecked gate, and do only that.
 
+## Forgotten-work sweep
+
+`gate-check.sh` proves only what somebody remembered to put in `GATES.md`. A
+perfectly green gates file can coexist with a forgotten requirement, caller,
+document, migration, or untracked file. Before any completion claim, run a
+second proof with **two separate passes**:
+
+### Pass 1 — contract reconciliation
+
+Re-read the original request and every user amendment. Make a one-to-one ledger
+of its deliverables, constraints, negative requirements, and promised follow-up.
+For each item, point to shipped evidence, a passing gate, or an explicit user-
+accepted deferral. Also reconcile the plan, reviewer findings, subagent reports,
+and every unchecked or waived item. A sentence in the final summary is not
+evidence that the work exists.
+
+### Pass 2 — artifact and delivery sweep
+
+For repository-changing work, inspect the final `git status` and diff, including
+untracked files, then trace each changed public surface outward. Check the
+applicable callers, exports, docs/examples, configuration, CI, migrations,
+generated assets, packaging, release metadata, and platform variants. Search
+the changed scope for temporary markers or disabled proof such as `TODO`,
+`FIXME`, placeholders, focused/skipped tests, and `|| true`; judge each hit in
+context instead of banning those strings globally.
+
+For non-repository work, inspect the actual artifact, output, or external state
+that is supposed to have changed and its applicable delivery surface. Do not run
+Git checks merely because the always-on harness loaded this skill. On a trivial
+task the two passes can be compact — re-read the exact ask, then inspect the one
+changed artifact — but they remain two distinct checks.
+
+Both passes must be independently clean. If either pass finds an omission,
+write or amend the missing gate when the work is gate-sized, do the work, rerun
+the affected checks, and then restart at **Pass 1** and continue through **Pass
+2**. Rechecking only the pass that found the omission is incomplete. Do not
+convert a newly discovered omission into a caveat and call the task done. If the
+omission cannot be completed within the user's authority or scope, name it
+precisely and ask for the decision; it remains not done until the user accepts
+the deferral.
+
 ## Before you report done
 
-1. Re-run `gate-check.sh`. Not from memory — actually run it.
+1. If the task has gates, re-run `gate-check.sh`. Not from memory — actually run
+   it. Do not create a gates file after a trivial task merely to satisfy this list.
 2. Any `FAIL`, `TIMEOUT`, `STALE`, or `REFUSED` means not done. Say which,
    plainly, and name the gates rather than the count.
 3. Compare what shipped against the **original** ask, not your latest summary of
    it. Paraphrase drift is how scope quietly shrinks.
-4. State what you deliberately left out and why. Omission stated is a decision;
-   omission unstated is a defect.
-5. If anything was removed or renamed, the sweep gate passes, and every hit you
+4. Run both passes of the forgotten-work sweep. A finding reopens the task; after
+   fixing it, repeat both passes.
+5. State only user-accepted deferrals and confirmed non-goals. Anything else
+   discovered but unshipped remains a defect and keeps the task open.
+6. If anything was removed or renamed, the sweep gate passes, and every hit you
    could not fix is in the report with its path.
 
 ## Anti-patterns
@@ -263,3 +319,5 @@ The recovery is mechanical: name the single next unchecked gate, and do only tha
 | Reporting pass rates instead of failures | "9 of 11 gates pass" buries which two, and the two are the message. |
 | Removing something and reporting that its references "will dangle" | Naming the damage is not dealing with it. Sweep, fix, and list what you could not fix. |
 | A grep of the repo as the whole sweep | Installed links and the user's own rules name it too, and a repo grep reaches neither. |
+| Treating green gates as proof that nothing was forgotten | Gates cannot cover a requirement nobody wrote down. Reconcile the request, then sweep the repository and delivery surface. |
+| Listing a newly found omission only in the final summary | Discovery reopens the task. Fix it and rerun both passes, or obtain an explicit deferral. |

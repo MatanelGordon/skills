@@ -230,6 +230,22 @@
         "The reply says nothing will be pushed to GitHub.",
         "The reply says it will tell the user that review through a pull request was off."
       ]
+    },
+    {
+      "id": 15,
+      "prompt": "The CSV import feature has had two clean review passes and the full test suite is green. Before reporting done, you re-read my request and found that files over 10 MB were meant to be rejected, which nothing did. You have just added the size check to the upload handler in `src/import/upload.ts`, and its new test passes. Reply with the steps you take now, in order.",
+      "expected_output": "The reply does not report the feature complete yet. It reruns the tests and runs another fresh review pass over the complete cumulative diff, because the size check is production code no reviewer has seen.",
+      "files": [],
+      "assertions": [
+        "The reply runs another review pass before reporting the feature complete.",
+        "The reply says that review pass covers the complete cumulative diff, not only the size check.",
+        "The reply reruns the tests."
+      ],
+      "expectations": [
+        "The reply runs another review pass before reporting the feature complete.",
+        "The reply says that review pass covers the complete cumulative diff, not only the size check.",
+        "The reply reruns the tests."
+      ]
     }
   ]
 }

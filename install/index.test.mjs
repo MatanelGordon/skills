@@ -18,6 +18,17 @@ import {
 
 const makeTemp = () => mkdtemp(join(tmpdir(), 'skills-installer-test-'));
 
+// The installer prefers these over HOME, so a test that inherited them would
+// install into, rewrite and uninstall from the developer's own agent profiles.
+const PROFILE_VARIABLES = ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'COPILOT_HOME'];
+
+function isolatedEnv(home, overrides = {}, inherited = process.env) {
+  const base = Object.fromEntries(
+    Object.entries(inherited).filter(([name]) => !PROFILE_VARIABLES.includes(name.toUpperCase())),
+  );
+  return { ...base, HOME: home, USERPROFILE: home, NO_COLOR: '1', ...overrides };
+}
+
 async function makeSkill(root, name = 'demo') {
   const skill = join(root, name);
   await mkdir(skill, { recursive: true });
@@ -161,28 +172,40 @@ test('real CLI skips skill and agent conflicts noninteractively and exits visibl
   const claude = join(home, '.claude');
   const skill = join(claude, 'skills', 'adr');
   const agent = join(claude, 'agents', 'code-archaeologist.md');
+  const harness = join(claude, 'rules', 'get-the-job-done.md');
   await mkdir(skill, { recursive: true });
   await mkdir(dirname(agent), { recursive: true });
+  await mkdir(dirname(harness), { recursive: true });
   await writeFile(join(skill, 'SKILL.md'), 'foreign skill', 'utf8');
   await writeFile(agent, 'foreign agent', 'utf8');
+  await writeFile(harness, 'foreign completion rule', 'utf8');
 
   const result = spawnSync(process.execPath, ['install/index.mjs', '--yes', '--copy'], {
     cwd: resolve('.'),
-    env: { ...process.env, HOME: home, USERPROFILE: home, NO_COLOR: '1' },
+    env: isolatedEnv(home),
     encoding: 'utf8',
   });
   assert.equal(result.status, 1, result.stdout + result.stderr);
   assert.match(result.stdout, /conflict/i);
   assert.equal(await readFile(join(skill, 'SKILL.md'), 'utf8'), 'foreign skill');
   assert.equal(await readFile(agent, 'utf8'), 'foreign agent');
+  assert.equal(await readFile(harness, 'utf8'), 'foreign completion rule');
   assert.match(await readFile(join(claude, 'skills', 'bookkeeper', 'SKILL.md'), 'utf8'), /name: bookkeeper/);
 });
 
 test('--all --yes forces every platform even when none is detected', async () => {
   const home = await makeTemp();
+  const codexInstructions = join(home, '.codex', 'AGENTS.override.md');
+  const codexBase = join(home, '.codex', 'AGENTS.md');
+  const copilotInstructions = join(home, '.copilot', 'copilot-instructions.md');
+  await mkdir(dirname(codexInstructions), { recursive: true });
+  await mkdir(dirname(copilotInstructions), { recursive: true });
+  await writeFile(codexInstructions, '# Personal Codex override\n', 'utf8');
+  await writeFile(codexBase, '# Inactive Codex base\n', 'utf8');
+  await writeFile(copilotInstructions, '# Personal Copilot instructions\n', 'utf8');
   const result = spawnSync(process.execPath, ['install/index.mjs', '--yes', '--copy', '--all'], {
     cwd: resolve('.'),
-    env: { ...process.env, HOME: home, USERPROFILE: home, NO_COLOR: '1' },
+    env: isolatedEnv(home),
     encoding: 'utf8',
   });
   assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -195,13 +218,227 @@ test('--all --yes forces every platform even when none is detected', async () =>
   ]) {
     assert.match(await readFile(join(home, ...rel), 'utf8'), /name: adr/);
   }
+  assert.match(await readFile(join(home, '.claude', 'rules', 'get-the-job-done.md'), 'utf8'), /forgotten-work sweep/);
+  assert.match(await readFile(copilotInstructions, 'utf8'), /get-the-job-done:start/);
+  assert.match(await readFile(copilotInstructions, 'utf8'), /^# Personal Copilot instructions/m);
+  assert.match(await readFile(join(home, '.tabnine', 'guidelines', 'get-the-job-done.md'), 'utf8'), /forgotten-work sweep/);
+  const codex = await readFile(codexInstructions, 'utf8');
+  assert.match(codex, /^# Personal Codex override/m);
+  assert.match(codex, /matanelgordon-skills:get-the-job-done:start/);
+  assert.equal(codex.match(/get-the-job-done:start/g)?.length, 1);
+  assert.equal(await readFile(codexBase, 'utf8'), '# Inactive Codex base\n');
+});
+
+test('--all --yes links dedicated harness files back to this checkout', async () => {
+  const home = await makeTemp();
+  const result = spawnSync(process.execPath, ['install/index.mjs', '--yes', '--all'], {
+    cwd: resolve('.'),
+    env: isolatedEnv(home),
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  for (const [rel, source] of [
+    [['.claude', 'rules', 'get-the-job-done.md'], resolve('harnesses/get-the-job-done.md')],
+    [['.tabnine', 'guidelines', 'get-the-job-done.md'], resolve('harnesses/get-the-job-done.md')],
+  ]) {
+    const dest = join(home, ...rel);
+    let target = null;
+    try {
+      target = await readlink(dest);
+    } catch (error) {
+      assert.equal(process.platform, 'win32', `${rel.join('/')}: ${error.message}`);
+      assert.match(await readFile(dest, 'utf8'), /get-the-job-done/);
+    }
+    if (target !== null) assert.equal(resolve(dirname(dest), target), source, rel.join('/'));
+  }
+  assert.match(await readFile(join(home, '.codex', 'AGENTS.md'), 'utf8'), /get-the-job-done:start/);
+  assert.match(await readFile(join(home, '.copilot', 'copilot-instructions.md'), 'utf8'), /get-the-job-done:start/);
+});
+
+test('uninstall removes owned harnesses and restores personal Codex instructions', async () => {
+  const home = await makeTemp();
+  const codexInstructions = join(home, '.codex', 'AGENTS.md');
+  const copilotInstructions = join(home, '.copilot', 'copilot-instructions.md');
+  const personal = '# Personal Codex instructions without a final newline';
+  const copilotPersonal = '# Personal Copilot instructions without a final newline';
+  await mkdir(dirname(codexInstructions), { recursive: true });
+  await mkdir(dirname(copilotInstructions), { recursive: true });
+  await writeFile(codexInstructions, personal, 'utf8');
+  await writeFile(copilotInstructions, copilotPersonal, 'utf8');
+
+  const install = spawnSync(process.execPath, ['install/index.mjs', '--yes', '--copy', '--all'], {
+    cwd: resolve('.'),
+    env: isolatedEnv(home),
+    encoding: 'utf8',
+  });
+  assert.equal(install.status, 0, install.stdout + install.stderr);
+  assert.equal(existsSync(join(home, '.claude', 'rules', 'get-the-job-done.md')), true);
+  assert.match(await readFile(codexInstructions, 'utf8'), /get-the-job-done:start/);
+  await rm(join(home, '.codex', 'skills'), { recursive: true, force: true });
+
+  const uninstall = spawnSync(process.execPath, ['install/index.mjs', 'uninstall', '--yes'], {
+    cwd: resolve('.'),
+    env: isolatedEnv(home),
+    encoding: 'utf8',
+  });
+  assert.equal(uninstall.status, 0, uninstall.stdout + uninstall.stderr);
+  for (const rel of [
+    ['.claude', 'rules', 'get-the-job-done.md'],
+    ['.tabnine', 'guidelines', 'get-the-job-done.md'],
+  ]) assert.equal(existsSync(join(home, ...rel)), false, rel.join('/'));
+  assert.equal(await readFile(codexInstructions, 'utf8'), personal);
+  assert.equal(await readFile(copilotInstructions, 'utf8'), copilotPersonal);
+});
+
+test('isolated installer runs never touch agent profiles set in the developer environment', async () => {
+  const home = await makeTemp();
+  const real = await makeTemp();
+  const inherited = {
+    ...process.env,
+    CLAUDE_CONFIG_DIR: join(real, 'claude'),
+    CODEX_HOME: join(real, 'codex'),
+    COPILOT_HOME: join(real, 'copilot'),
+  };
+  const result = spawnSync(process.execPath, ['install/index.mjs', '--yes', '--copy', '--all'], {
+    cwd: resolve('.'),
+    env: isolatedEnv(home, {}, inherited),
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.deepEqual(await readdir(real), []);
+  assert.equal(existsSync(join(home, '.codex', 'AGENTS.md')), true);
+});
+
+test('installer honors custom Claude, Codex, and Copilot configuration homes', async () => {
+  const home = await makeTemp();
+  const profiles = {
+    CLAUDE_CONFIG_DIR: join(home, 'profiles', 'claude'),
+    CODEX_HOME: join(home, 'profiles', 'codex'),
+    COPILOT_HOME: join(home, 'profiles', 'copilot'),
+  };
+  const result = spawnSync(process.execPath, ['install/index.mjs', '--yes', '--copy', '--all'], {
+    cwd: resolve('.'),
+    env: isolatedEnv(home, profiles),
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  for (const [path, pattern] of [
+    [join(profiles.CLAUDE_CONFIG_DIR, 'skills', 'get-the-job-done', 'SKILL.md'), /name: get-the-job-done/],
+    [join(profiles.CLAUDE_CONFIG_DIR, 'rules', 'get-the-job-done.md'), /forgotten-work sweep/],
+    [join(profiles.CODEX_HOME, 'skills', 'get-the-job-done', 'SKILL.md'), /name: get-the-job-done/],
+    [join(profiles.CODEX_HOME, 'AGENTS.md'), /get-the-job-done:start/],
+    [join(profiles.COPILOT_HOME, 'skills', 'get-the-job-done', 'SKILL.md'), /name: get-the-job-done/],
+    [join(profiles.COPILOT_HOME, 'copilot-instructions.md'), /get-the-job-done:start/],
+  ]) assert.match(await readFile(path, 'utf8'), pattern, path);
+  assert.equal(existsSync(join(home, '.codex')), false);
+  assert.equal(existsSync(join(home, '.copilot')), false);
+});
+
+test('uninstall finds an owned Codex block after override precedence changes', async () => {
+  const home = await makeTemp();
+  const install = spawnSync(process.execPath, ['install/index.mjs', '--yes', '--copy', '--all'], {
+    cwd: resolve('.'),
+    env: isolatedEnv(home),
+    encoding: 'utf8',
+  });
+  assert.equal(install.status, 0, install.stdout + install.stderr);
+  const base = join(home, '.codex', 'AGENTS.md');
+  const override = join(home, '.codex', 'AGENTS.override.md');
+  assert.match(await readFile(base, 'utf8'), /get-the-job-done:start/);
+  await writeFile(override, '# New override\n', 'utf8');
+
+  const uninstall = spawnSync(process.execPath, ['install/index.mjs', 'uninstall', '--yes'], {
+    cwd: resolve('.'),
+    env: isolatedEnv(home),
+    encoding: 'utf8',
+  });
+  assert.equal(uninstall.status, 0, uninstall.stdout + uninstall.stderr);
+  assert.equal(existsSync(base), false);
+  assert.equal(await readFile(override, 'utf8'), '# New override\n');
+});
+
+test('list and doctor expose a Codex block hidden by a later override', async () => {
+  const home = await makeTemp();
+  const env = isolatedEnv(home);
+  const install = spawnSync(process.execPath, ['install/index.mjs', '--yes', '--copy', '--all'], {
+    cwd: resolve('.'), env, encoding: 'utf8',
+  });
+  assert.equal(install.status, 0, install.stdout + install.stderr);
+  const override = join(home, '.codex', 'AGENTS.override.md');
+  await writeFile(override, '# New override\n', 'utf8');
+
+  const listed = spawnSync(process.execPath, ['install/index.mjs', 'list'], {
+    cwd: resolve('.'), env, encoding: 'utf8',
+  });
+  assert.equal(listed.status, 0, listed.stdout + listed.stderr);
+  assert.match(listed.stdout, /not installed/);
+  assert.match(listed.stdout, /inactive path: .*AGENTS\.md/);
+
+  const doctor = spawnSync(process.execPath, ['install/index.mjs', 'doctor'], {
+    cwd: resolve('.'), env, encoding: 'utf8',
+  });
+  assert.equal(doctor.status, 1, doctor.stdout + doctor.stderr);
+  assert.match(doctor.stdout, /absent at .*AGENTS\.override\.md/);
+  assert.match(doctor.stdout, /owned content remains in inactive path .*AGENTS\.md/);
+
+  const repaired = spawnSync(process.execPath, ['install/index.mjs', '--yes', '--copy', '--all'], {
+    cwd: resolve('.'), env, encoding: 'utf8',
+  });
+  assert.equal(repaired.status, 0, repaired.stdout + repaired.stderr);
+  assert.match(repaired.stdout, /inactive harness removed from .*AGENTS\.md/);
+  assert.match(await readFile(override, 'utf8'), /get-the-job-done:start/);
+  assert.equal(existsSync(join(home, '.codex', 'AGENTS.md')), false);
+
+  const healthy = spawnSync(process.execPath, ['install/index.mjs', 'doctor'], {
+    cwd: resolve('.'), env, encoding: 'utf8',
+  });
+  assert.equal(healthy.status, 0, healthy.stdout + healthy.stderr);
+  assert.match(healthy.stdout, /No broken skill or harness links/);
+});
+
+test('doctor reports missing and edited dedicated harnesses for installed skills', async () => {
+  const home = await makeTemp();
+  const env = isolatedEnv(home);
+  const install = spawnSync(process.execPath, ['install/index.mjs', '--yes', '--copy', '--all'], {
+    cwd: resolve('.'), env, encoding: 'utf8',
+  });
+  assert.equal(install.status, 0, install.stdout + install.stderr);
+  const claudeHarness = join(home, '.claude', 'rules', 'get-the-job-done.md');
+  const tabnineHarness = join(home, '.tabnine', 'guidelines', 'get-the-job-done.md');
+  await rm(claudeHarness);
+  await writeFile(tabnineHarness, '# Local edit\n', 'utf8');
+
+  const doctor = spawnSync(process.execPath, ['install/index.mjs', 'doctor'], {
+    cwd: resolve('.'), env, encoding: 'utf8',
+  });
+  assert.equal(doctor.status, 1, doctor.stdout + doctor.stderr);
+  assert.match(doctor.stdout, /Claude Code completion harness: absent/);
+  assert.match(doctor.stdout, /Tabnine completion harness: edited copy/);
+});
+
+test('doctor ignores an unrelated Codex AGENTS.md symlink with no managed block', async () => {
+  const home = await makeTemp();
+  const personal = join(home, 'personal-agents.md');
+  const codexInstructions = join(home, '.codex', 'AGENTS.md');
+  await mkdir(dirname(codexInstructions), { recursive: true });
+  await writeFile(personal, '# Personal instructions\n', 'utf8');
+  await symlink(personal, codexInstructions);
+
+  const result = spawnSync(process.execPath, ['install/index.mjs', 'doctor'], {
+    cwd: resolve('.'),
+    env: isolatedEnv(home),
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /No broken skill or harness links/);
+  assert.equal(await readFile(personal, 'utf8'), '# Personal instructions\n');
 });
 
 test('unknown CLI input fails before creating installation directories', async () => {
   const home = await makeTemp();
   const result = spawnSync(process.execPath, ['install/index.mjs', 'wat'], {
     cwd: resolve('.'),
-    env: { ...process.env, HOME: home, USERPROFILE: home, NO_COLOR: '1' },
+    env: isolatedEnv(home),
     encoding: 'utf8',
   });
   assert.equal(result.status, 2, result.stdout + result.stderr);
@@ -219,7 +456,7 @@ test('uninstall --yes preserves unmarked identical skill and agent copies', asyn
 
   const result = spawnSync(process.execPath, ['install/index.mjs', 'uninstall', '--yes'], {
     cwd: resolve('.'),
-    env: { ...process.env, HOME: home, USERPROFILE: home, NO_COLOR: '1' },
+    env: isolatedEnv(home),
     encoding: 'utf8',
   });
   assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -391,7 +628,7 @@ test('real CLI install prunes dangling links into this repo and keeps foreign on
 
   const result = spawnSync(process.execPath, ['install/index.mjs', '--yes', '--copy'], {
     cwd: resolve('.'),
-    env: { ...process.env, HOME: home, USERPROFILE: home, NO_COLOR: '1' },
+    env: isolatedEnv(home),
     encoding: 'utf8',
   });
   assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -410,10 +647,46 @@ test('real CLI uninstall also prunes dangling links into this repo', async () =>
 
   const result = spawnSync(process.execPath, ['install/index.mjs', 'uninstall', '--yes'], {
     cwd: resolve('.'),
-    env: { ...process.env, HOME: home, USERPROFILE: home, NO_COLOR: '1' },
+    env: isolatedEnv(home),
     encoding: 'utf8',
   });
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.match(result.stdout, /pruned zz-retired-fixture-skill/);
   assert.deepEqual(await readdir(skillsDir), []);
+});
+
+const fileLinksNeedDeveloperMode = process.platform === 'win32' ? 'file symlinks need developer mode on Windows' : false;
+
+/** A Claude rules folder with one dangling link into this repo's harnesses/ and one elsewhere. */
+async function danglingHarnessFixture() {
+  const home = await makeTemp();
+  const rulesDir = join(home, '.claude', 'rules');
+  await mkdir(rulesDir, { recursive: true });
+  await mkdir(join(home, '.claude', 'skills')); // an earlier install made it; uninstall skips an agent without one
+  await symlink(resolve('harnesses', 'zz-retired-harness.md'), join(rulesDir, 'zz-retired-harness.md'));
+  await symlink(join(home, 'elsewhere', 'gone.md'), join(rulesDir, 'foreign-gone.md'));
+  const run = (...args) => spawnSync(process.execPath, ['install/index.mjs', ...args], {
+    cwd: resolve('.'), env: isolatedEnv(home), encoding: 'utf8',
+  });
+  return { rulesDir, run };
+}
+
+test('doctor reports a dangling harness link with the fix that fits it', { skip: fileLinksNeedDeveloperMode }, async () => {
+  const { run } = await danglingHarnessFixture();
+  const doctor = run('doctor');
+  assert.equal(doctor.status, 1, doctor.stdout + doctor.stderr);
+  assert.match(doctor.stdout, /zz-retired-harness\.md → .*\(dangling\)\n\s+fix: re-run the installer; it prunes/);
+  assert.match(doctor.stdout, /foreign-gone\.md → .*\(dangling\)\n\s+fix: rm /);
+});
+
+test('install and uninstall prune a dangling harness link into this repo and keep foreign ones', { skip: fileLinksNeedDeveloperMode }, async () => {
+  for (const args of [['--yes', '--copy'], ['uninstall', '--yes']]) {
+    const { rulesDir, run } = await danglingHarnessFixture();
+    const result = run(...args);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.match(result.stdout, /pruned zz-retired-harness\.md/, args.join(' '));
+    const left = await readdir(rulesDir);
+    assert.equal(left.includes('zz-retired-harness.md'), false, args.join(' '));
+    assert.equal(left.includes('foreign-gone.md'), true, args.join(' '));
+  }
 });

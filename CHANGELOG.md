@@ -1,5 +1,34 @@
 # Changelog
 
+## 1.24.0 — 2026-12-14
+
+- Added non-blocking, always-on `get-the-job-done` instruction harnesses for
+  Claude Code, Codex, GitHub Copilot, and Tabnine. Claude and Tabnine use
+  ownership-aware dedicated files. Codex and Copilot receive hash-owned blocks
+  in their session-wide instruction files; Codex honors `AGENTS.override.md`
+  precedence. Custom Claude, Codex, and Copilot configuration homes are honored.
+  Rewrites are atomic, preserve CRLF and file modes, back up existing personal
+  files, and fail closed on edited, malformed, linked, or hard-linked content.
+- Added a two-pass forgotten-work sweep after ordinary gate verification. The
+  first pass reconciles every original requirement and later amendment; the
+  second inspects the applicable artifact and delivery surface — repository
+  status/diff, callers, docs, configuration, CI, migrations, packaging, release
+  metadata, platform variants, and temporary markers for code changes; the
+  actual output or external state for other work. A finding reopens the task and
+  both passes repeat after the fix.
+- Closed a gap between that sweep and `development-workflow`'s review gate:
+  production code changed by the sweep after review cleared now gets another
+  review pass, within the same four-pass cap. When all four passes are used, the
+  agent stops and asks the user.
+- Added behavioral eval cases for green gates that omitted requirements and a
+  green implementation that still contains focused tests, untracked delivery
+  files, and TODO work. Installer integration tests cover native paths,
+  idempotence, conflict preservation, backups, malformed markers, and clean
+  uninstall, while package validation now includes the harness sources.
+- `doctor`, `install` and `uninstall` treat a harness link like a skill link: one
+  that points into this repository and whose target is gone is reported with
+  the right fix, and pruned by the next install or uninstall.
+
 ## 1.23.1 — 2026-11-30
 
 - **Eval sets moved out of the skills, into `evals/` at the repository root.**

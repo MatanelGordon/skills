@@ -188,6 +188,14 @@ Always rerun the clean relevant/repository suites and inspect the final diff.
 If mutation testing was selected, rerun affected targeted proofs and the agreed
 scoped engine command after test import.
 
+Then sweep for forgotten work: compare the result with every item in the
+original request and its amendments, and check what ships with the change. If
+the sweep changes **production code** after review cleared, no reviewer has seen
+that code: rerun the affected tests and run another stage 5 pass over the
+complete cumulative diff, then restart stage 6. The pass counts toward the
+four-pass cap: if all four are used, stop and ask the user. A fix that leaves
+production code unchanged does not reopen review.
+
 An optional mutation result marked `FINAL: incomplete` is reported to the user
 for a decision and is not presented or committed as a completed mutation stage.
 It does not retroactively turn clean tests or review into failures; the user may
@@ -218,6 +226,7 @@ stage, reason, and residual risk in one sentence.
 | Code before inspecting/researching | Reimplements existing work and misses local constraints |
 | Write tests only after code | They may merely describe what the implementation happens to do |
 | Approve a review-driven fix without re-review | The fix can be incomplete or create a new defect |
+| Ship production code the final sweep added without another review pass | Review cleared a diff that did not contain it |
 | Review only the last patch | Review approval applies to the complete cumulative diff |
 | Loop past the fourth unsuccessful review | Unbounded review hides an unresolved delivery decision |
 | Run mutation testing on every feature | Cost and setup can exceed the evidence value |

@@ -8,6 +8,8 @@ const skillRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const repositoryRoot = dirname(dirname(skillRoot));
 const mermaidBlock = (markdown) => /```mermaid\r?\n([\s\S]*?)\r?\n```/.exec(markdown)?.[1] ?? '';
 
+const flatten = (text) => text.replace(/\*\*/g, '').replace(/\s+/g, ' ').trim();
+
 const readContract = async () => {
   const [skill, readme, evalDocument, lightScale, darkScale] = await Promise.all([
     readFile(join(skillRoot, 'SKILL.md'), 'utf8'),
@@ -47,6 +49,21 @@ test('the fourth unsuccessful pass fails closed instead of looping forever', asy
   assert.match(skill, /fourth review pass[\s\S]*stop and escalate/i);
   assert.match(skill, /Do not claim completion/i);
   assert.match(skill, /do not start a fifth pass without a new\s+user decision/i);
+});
+
+test('a production change made by the final sweep goes back through review', async () => {
+  const { skill, readme } = await readContract();
+  const verify = flatten(/## 6\. Verify\r?\n([\s\S]*?)\r?\n## 7\./.exec(skill)?.[1] ?? '');
+
+  assert.match(verify, /sweep for forgotten work/i);
+  assert.match(
+    verify,
+    /sweep changes production code after review cleared, [^.]*another stage 5 pass over the complete cumulative diff, then restart stage 6\./i,
+  );
+  assert.match(verify, /counts toward the four-pass cap: if all four are used, stop and ask the user\./i);
+  assert.match(verify, /leaves production code unchanged does not reopen review\./i);
+  assert.match(mermaidBlock(readme), /Verify\s+--\s+"Sweep changed production code"\s+-->\s+Review/);
+  assert.match(flatten(readme), /If the fix changed production code, it goes back through review first/);
 });
 
 test('README graph, stage guide, and registry summary mirror the convergence gate', async () => {
@@ -99,5 +116,13 @@ test('evals cover a review fix and failure to converge by the cap', async () => 
       && /stop and escalate/i.test(evaluation.expected_output)
     )),
     'missing bounded failure eval',
+  );
+  assert(
+    evalDocument.evals.some((evaluation) => (
+      /two clean review passes/i.test(evaluation.prompt)
+      && /re-read my request/i.test(evaluation.prompt)
+      && /another fresh review pass/i.test(evaluation.expected_output)
+    )),
+    'missing production change after review cleared eval',
   );
 });

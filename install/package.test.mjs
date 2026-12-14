@@ -69,10 +69,12 @@ test('npm package manifest is an allowlist, ships no eval material, and excludes
     for (const required of [
       'install/index.mjs',
       'install/entry-point.mjs',
+      'install/harnesses.mjs',
       'install/run-tests.mjs',
       'install/validate.mjs',
       'install/run-evals.mjs',
       'agents/code-archaeologist.md',
+      'harnesses/get-the-job-done.md',
       'skills/adr/SKILL.md',
       'tools/browser-capture/cli.mjs',
       'tools/browser-capture/test.mjs',

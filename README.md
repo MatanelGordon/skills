@@ -63,8 +63,10 @@ noninteractive installs keep it in place, report the conflict, and exit
 nonzero.
 
 Selecting `get-the-job-done` also installs a small, always-on instruction
-harness for each selected agent. It loads the skill at task start and again at
-closeout; it is not a hook and cannot prevent an agent from ending a turn.
+harness for each selected agent. For sizeable work it loads the skill once, at
+the start, and asks for the forgotten-work sweep before the agent reports done.
+Questions and one-step edits skip it. It is not a hook and cannot prevent an
+agent from ending a turn.
 
 A link into this repo whose target is gone, because a skill was removed or
 renamed here, is pruned by the next `install` or `uninstall`, which prints each
@@ -244,7 +246,7 @@ others when you install it.
 | [visual-plan](skills/visual-plan/SKILL.md) | Writes a plan as two files: `plan.md` for the implementing agent and a `review.md` of at most 500 words for you, with linked SVG diagrams, the questions that need your call, and the risks. A bundled checker keeps the two in step. → `deep-plan`, `impeccable-lite` |
 | [council](skills/council/SKILL.md) | Pressure-tests consequential architecture choices with isolated, contrast-written personas, anonymized cross-review, and a chairman verdict that preserves dissent. Weights falsifiers over confidence theatre. Built for weak single-model harnesses on closed networks. |
 | [prototype](skills/prototype/SKILL.md) | Throwaway code that answers a design question before real work burns tokens on the wrong thing. Greenfield: hardcode everything, delete it after. Brownfield: deliberately bad code behind exactly one seam, so the real thing lands as a one-line swap. |
-| [get-the-job-done](skills/get-the-job-done/SKILL.md) | Guards against work that only *looks* finished. Always-on harnesses keep the original ask in view from task start to closeout. Completion claims become `GATES.md` entries, each with a runnable `CHECK`, and a separate two-pass sweep catches work that never became a gate. The checker is read-only and hook-free on purpose, so it survives six concurrent agents. |
+| [get-the-job-done](skills/get-the-job-done/SKILL.md) | Guards against work that only *looks* finished. Always-on harnesses load it for sizeable work and keep the original ask in view to closeout. Completion claims become `GATES.md` entries, each with a runnable `CHECK`, and a separate two-pass sweep catches work that never became a gate. The checker is read-only and hook-free on purpose, so it survives six concurrent agents. |
 | [parallel-build](skills/parallel-build/SKILL.md) | Decides how a job is split between workers: which pieces are independent, who owns which files, what has to land first, and how many run at once. Parallel by default. Independent pieces get a quick split; a build with a shared surface runs in three phases (foundation → implementation → review) from a `deep-plan` plan, and its `PROGRESS.md` lets a fresh session resume after a crash. → `cli-coding-subagents`, `deep-plan` |
 | [cli-coding-subagents](skills/cli-coding-subagents/SKILL.md) | Runs one coding worker through the codex, copilot or OpenRouter (`ori`) CLI, in its own git worktree whenever the project is a git repository. Includes quota pre-flight (it asks before spending paid overage), strict prompt contracts, and merge and cleanup that never leave a worktree behind. In OpenRouter mode it finds models that can actually call tools under a price ceiling (default $0.50 per 1M output tokens) and checks the wallet before recommending anything paid. |
 

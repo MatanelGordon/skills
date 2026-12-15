@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { chmod, link, mkdtemp, mkdir, readFile, readdir, stat, symlink, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 
 import {
@@ -286,4 +286,15 @@ test('managed Codex uninstall restores surrounding bytes and protects edited blo
   assert.match(forced.backup, /AGENTS\.md\.backup-20261201T040506Z$/);
   assert.equal(await readFile(forced.backup, 'utf8'), edited);
   assert.equal(await readFile(dest, 'utf8'), personal);
+});
+
+test('the shipped harness loads the skill once and only for sizeable work', async () => {
+  const text = (await readFile(resolve('harnesses', 'get-the-job-done.md'), 'utf8')).replace(/\s+/g, ' ').trim();
+
+  assert.match(text, /For sizeable work[^.]*load and follow the `get-the-job-done` skill once, before planning or editing\./);
+  assert.match(text, /do not load it for questions or one-step edits/i);
+  assert.match(text, /If a small task grows, load it then\./);
+  assert.match(text, /Before saying sizeable work is done, run its forgotten-work sweep/);
+  assert.match(text, /Load the skill again only if its text is no longer in context\./);
+  assert.doesNotMatch(text, /every task/i);
 });

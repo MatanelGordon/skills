@@ -178,8 +178,9 @@ wrapper's own. Follow the worker through its status file and its commits, as
 the next section shows, not through the log. If its status file has not appeared
 within two minutes, tell the user what you see. Offer the direct launch, and
 start it, only once the user says the wrapped run has stopped (for codex,
-`pgrep -fl -- "[-]C $WT"` shows one still running; the brackets keep pgrep
-from matching your own shell's command line): two workers in one worktree
+`pgrep -fl -- "[-]C $WT( |\$)"` shows one still running; the brackets keep
+pgrep from matching your own shell's command line, and the end keeps it from
+matching a worktree whose name starts with this one's): two workers in one worktree
 undo each other's work.
 A wrapper can also swallow the final report: copilot prints it, and a wrapper
 that sends the output elsewhere leaves `$LOG` empty. Read it from the status

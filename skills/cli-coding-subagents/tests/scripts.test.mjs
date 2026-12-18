@@ -562,6 +562,39 @@ test('precheck.sh finds a wrapper in zsh too, function or alias', { skip: option
 
 // Prezto turns CLOBBER off by default, and zsh startup files can change the arguments
 // a `zsh -c` script gets; neither may lose the answer or write into the project.
+// A startup file that writes a file, or starts a daemon in a session of its own that keeps
+// writing where it started, must neither reach the project nor cost the report.
+const DETACHED_WRITER = [
+  'import os, time',
+  'os.setsid()',
+  'end, count = time.time() + 2, 0',
+  'while time.time() < end:',
+  '    try:',
+  '        open(f"f{count}", "w").close()',
+  '    except OSError:',
+  '        break',
+  '    count += 1',
+].join('\n');
+
+// The writer is stopped, and gone, before the test's folders are removed: it writes into one.
+const stopWriters = async (home) => {
+  const pids = readFileSync(join(home, 'pids'), 'utf8').split(/\s+/).filter(Boolean).map(Number);
+  pids.filter(isRunning).forEach((pid) => process.kill(pid, 'SIGKILL'));
+  const deadline = Date.now() + REAP_WAIT_MS;
+  while (pids.some(isRunning) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, REAP_POLL_MS));
+};
+
+test('precheck.sh keeps what startup files write out of the project and out of its report', options, async (t) => {
+  const tmp = scratch(t);
+  const rc = 'codex() { :; }\necho stray > stray\npython3 "$HOME/writer.py" &\necho $! >> "$HOME/pids"';
+  const result = precheckWithShell(t, { rc, files: { 'writer.py': DETACHED_WRITER }, env: { TMPDIR: tmp } });
+  await stopWriters(result.home);
+  const report = reportOf(result);
+  assert.deepEqual(report.wrapper_check, { shell: 'bash', result: 'checked' }, result.stderr);
+  assert.deepEqual(report.wrappers.map(({ tool }) => tool), ['codex']);
+  assert.equal(existsSync(join(result.home, 'stray')), false, 'a startup file wrote into the project');
+});
+
 test('precheck.sh hears zsh whatever its startup files set', { skip: options.skip || (!ZSH && 'zsh is not installed') }, (t) => {
   for (const setting of ['unsetopt CLOBBER', 'set -- clobbered extra', 'shift']) {
     const result = precheckWithShell(t, { shell: ZSH, rc: `codex() { :; }\n${setting}` });
@@ -605,7 +638,7 @@ test('the skill asks how to launch a wrapped CLI, and every launch says which wa
   assert.match(skill, /`CLI_SUBAGENTS_LAUNCH=direct` also skips the check/);
   assert.match(skill, /that pre-flight did not report, treat it as `WRAPPED`/);
   assert.match(invocation, /only once the user says the wrapped run has stopped/);
-  assert.match(invocation, /pgrep -fl -- "\[-\]C \$WT"/);
+  assert.match(invocation, /pgrep -fl -- "\[-\]C \$WT\( \|\\\$\)"/);
   assert.match(invocation, /^.*```bash[^`]*\bcommand codex exec \\/);
   assert.match(invocation, /cd "\$WT" && command codex exec --color never resume/);
   assert.match(invocation, /"\$SHELL" -lic 'codex "\$@"' codex exec/);

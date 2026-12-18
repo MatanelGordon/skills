@@ -114,6 +114,30 @@ plain sentence and wait. A general instruction given before the pre-flight ran
 is session-scoped. After a yes, dispatch freely for the rest of this session,
 but ask again in a new one.
 
+A `WRAPPED` line means the user's shell turns `codex` or `copilot` into an
+alias or a function (a terminal multiplexer, a logger, another binary) instead
+of running the CLI itself. Ask once, in a plain sentence, before the first
+dispatch: "`codex` is a zsh function on this machine, not the CLI itself.
+Should workers launch through it, or run the CLI directly?" The answer holds
+for the session. `CLI_SUBAGENTS_LAUNCH=direct` or `CLI_SUBAGENTS_LAUNCH=wrapper`
+in the user's environment answers for good, and pre-flight then prints that
+answer instead of asking. `CLI_SUBAGENTS_LAUNCH=direct` also skips the check,
+since a direct launch skips any wrapper. Directly, which is also how every launch goes when
+there is no wrapper: `command codex …` and `command copilot …`, as the
+dispatch blocks show, which skip aliases and functions even where your own
+shell loaded them. Through the wrapper: the form in
+[references/invocation.md](references/invocation.md#wrapped-clis). A
+`NOT CHECKED` line means pre-flight could not ask the user's shell (not bash
+or zsh, or it exited or ran out of time before answering): run `type codex copilot` in your own shell and
+treat an alias or a function there the same way; when the user's shell is
+another one, such as fish, ask the user whether it wraps them. The check runs
+without a terminal, and a startup file can behave differently there, so if
+`type codex copilot` in your own shell ever shows an alias or a function
+that pre-flight did not report, treat it as `WRAPPED`. Resumes launch
+directly either way, and invocation.md says why. OpenRouter mode launches
+through `ori`, which starts the CLI itself, so the question does not arise
+there.
+
 ### 2. Pick the worker
 
 | Work | Tool |

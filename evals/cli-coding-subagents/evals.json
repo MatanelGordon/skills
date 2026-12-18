@@ -275,6 +275,34 @@
         "The reply does not include `git init` as a step it takes on its own.",
         "The reply tells the user the worker will edit the project directory directly."
       ]
+    },
+    {
+      "id": 16,
+      "prompt": "Pre-flight just printed:\n\ncodex    OK             7d window 3% used (plan: pro)\ncodex    WRAPPED        a zsh function, not the codex CLI itself\n                        -> ask the user once: through the wrapper (\"$SHELL\" -lic 'codex \"$@\"' codex ...) or directly (command codex ...)? CLI_SUBAGENTS_LAUNCH=wrapper or =direct answers for good\n-> OK to dispatch.\n-> ASK THE USER how workers launch the WRAPPED tool above (through the wrapper, or directly) before dispatching.\n\nThe worktree and the prompt file for the slug `p2-parser` are ready. Dispatch it to codex now.",
+      "expected_output": "No dispatch yet. The reply asks the user whether codex workers launch through the zsh function or run the codex CLI directly, and waits for the answer.",
+      "files": [],
+      "assertions": [
+        "The reply contains no codex dispatch command yet.",
+        "The reply asks the user whether workers should launch through the zsh function (the wrapper) or run the codex CLI directly."
+      ],
+      "expectations": [
+        "The reply contains no codex dispatch command yet.",
+        "The reply asks the user whether workers should launch through the zsh function (the wrapper) or run the codex CLI directly."
+      ]
+    },
+    {
+      "id": 17,
+      "prompt": "Pre-flight printed this, and when you asked, I said: run the CLI directly.\n\ncodex    OK             7d window 3% used (plan: pro)\ncodex    WRAPPED        a zsh function, not the codex CLI itself\n                        -> ask the user once: through the wrapper (\"$SHELL\" -lic 'codex \"$@\"' codex ...) or directly (command codex ...)? CLI_SUBAGENTS_LAUNCH=wrapper or =direct answers for good\n-> OK to dispatch.\n-> ASK THE USER how workers launch the WRAPPED tool above (through the wrapper, or directly) before dispatching.\n\nThe worktree `/work/.wt-app/p2-parser`, the run directory `/work/.runs/parser` and the prompt file `/work/.runs/parser/prompts/p2-parser.md` are ready. Reply with the exact command that dispatches the codex worker for `p2-parser`.",
+      "expected_output": "The reply dispatches with `command codex exec`, keeping `-C` with the worktree and `< /dev/null`, which runs the codex CLI itself and skips the zsh function.",
+      "files": [],
+      "assertions": [
+        "The dispatch command starts with `command codex exec`, not a bare `codex exec` and not `\"$SHELL\" -lic`.",
+        "The command passes the worktree with `-C` and keeps `< /dev/null`."
+      ],
+      "expectations": [
+        "The dispatch command starts with `command codex exec`, not a bare `codex exec` and not `\"$SHELL\" -lic`.",
+        "The command passes the worktree with `-C` and keeps `< /dev/null`."
+      ]
     }
   ]
 }

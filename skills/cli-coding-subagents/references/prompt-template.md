@@ -10,7 +10,7 @@ multi-hundred-line string.
 ```bash
 PROMPT_FILE="$RUN_DIR/prompts/<slug>.md"
 # with every flag from the dispatch block in invocation.md in place of the dots:
-codex exec ... "$(cat "$PROMPT_FILE")" < /dev/null > "$LOG" 2>&1
+command codex exec ... "$(cat "$PROMPT_FILE")" < /dev/null > "$LOG" 2>&1
 ```
 
 ---
@@ -111,6 +111,7 @@ CHANGED: <paths so far>
 TESTS: <command> -> pass|fail
 NOTES:
 - <decisions, assumptions>
+QUESTION: <omit unless you assumed something the orchestrator should confirm>
 BLOCKED: <what stopped you and what you need — omit unless blocked>
 ```
 

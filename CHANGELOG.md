@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.26.0 — 2026-12-18
+
+- `cli-coding-subagents`' pre-flight now asks the user's own shell (bash or
+  zsh, run interactively and as a login shell, cut off after 8 seconds) whether
+  `codex` or `copilot` is an alias or a function rather than the CLI itself,
+  such as a wrapper that runs agents in a terminal multiplexer. Each one prints
+  a `WRAPPED` line with the shell flags that found it, and the agent asks once
+  whether workers launch through the wrapper or straight to the CLI;
+  `CLI_SUBAGENTS_LAUNCH=direct` or `=wrapper` answers for good, and `direct`
+  skips the check. The shell writes its answer to a file made for it, whose
+  path is part of the question, so nothing its startup files print, set
+  (zsh's CLOBBER off, as Prezto sets it) or leave running can bury, misdirect
+  or delay it, and every process left in the check's session is stopped
+  afterwards. A shell
+  other than bash or zsh tells the agent to ask the user. Every dispatch line now
+  starts with `command codex`, so a wrapper loaded into the agent's own shell
+  never catches a worker by accident, and pre-flight's own calls skip wrappers
+  too. `references/invocation.md` shows the launch through the wrapper and
+  says resumes always launch directly; the worker's status file gains a
+  `QUESTION:` line, since a wrapper can swallow the final report. `--json`
+  lists wrappers under `wrappers` and `wrapper_check`; the exit code is
+  unchanged.
+
 ## 1.25.1 — 2026-12-18
 
 - `worktree-ports.mjs`: a SIGINT or SIGTERM that lands while a run is busy now

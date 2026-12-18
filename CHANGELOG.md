@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.25.1 — 2026-12-18
+
+- `worktree-ports.mjs`: a SIGINT or SIGTERM that lands while a run is busy now
+  ends it with 128+signal instead of being lost (the lock was always freed).
+  On Windows, a token file another program holds open is waited for instead
+  of replaced, so a worktree's own server never makes it give up its block.
+  New tests pin the held-first order, the walk out of nested submodules and
+  the owner check for a worktree folder that lost its `.git`.
+- `mutation-testing` passes the block to the engine on its command line, and
+  an engine running workers in parallel lets each server a test starts listen
+  on port 0, or runs one worker: worker numbers are no guide, because
+  StrykerJS numbers each restarted worker anew.
+- Known limit, now written in the script's header: a worktree made from a
+  submodule itself claims ports apart from the project's own worktrees, so the
+  two can draw the same block (about 1 in 1000 for a pair).
+- The signal test fails at once, instead of hanging, when the run ends before
+  it takes its lock.
+
 ## 1.25.0 — 2026-12-18
 
 - Added worktree port claims to `development-workflow`. In a linked git

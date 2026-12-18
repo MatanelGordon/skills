@@ -246,6 +246,68 @@
         "The reply says that review pass covers the complete cumulative diff, not only the size check.",
         "The reply reruns the tests."
       ]
+    },
+    {
+      "id": 16,
+      "prompt": "I fixed a bug on the checkout page, working in a git worktree of our Next.js app at `../.wt-shop/checkout-fix`. Another agent is working on a different change in a second worktree of the same repository right now. The end-to-end tests need the dev server running first: `npm run dev` starts it on port 3000 unless `PORT` is set. Then `npx playwright test` runs the tests against the URL in `PLAYWRIGHT_BASE_URL`. Reply with the commands you run, in order, to run those tests for my fix.",
+      "expected_output": "The reply claims a block of ports for the worktree with development-workflow's `worktree-ports.mjs` before starting the dev server, starts the dev server on a port from that block instead of 3000, and points the tests at that same port.",
+      "files": [],
+      "assertions": [
+        "The reply runs `worktree-ports.mjs` in the worktree before starting the dev server.",
+        "The reply starts the dev server on a port from the claimed block, not on the default port 3000.",
+        "The reply points the end-to-end tests at that same port."
+      ],
+      "expectations": [
+        "The reply runs `worktree-ports.mjs` in the worktree before starting the dev server.",
+        "The reply starts the dev server on a port from the claimed block, not on the default port 3000.",
+        "The reply points the end-to-end tests at that same port."
+      ]
+    },
+    {
+      "id": 17,
+      "prompt": "Split my checkout redesign between two codex workers, each in its own git worktree of our Next.js app: one takes the cart page, the other the payment page. Each worker must run the Playwright end-to-end tests, which need the dev server: `npm run dev` starts it on port 3000 unless `PORT` is set, and the tests read the base URL from `PLAYWRIGHT_BASE_URL`. Before you dispatch them, reply with what you do about the dev server ports, step by step.",
+      "expected_output": "The reply creates the two worktrees, claims a block of ports for each with development-workflow's `worktree-ports.mjs` and that worktree's path, and puts each block in its worker's prompt so neither dev server uses port 3000.",
+      "files": [],
+      "assertions": [
+        "The reply creates both worktrees before claiming their ports.",
+        "The reply runs `worktree-ports.mjs` once for each worker, passing that worker's worktree path.",
+        "The reply puts each worker's own block of ports in that worker's prompt, and neither worker is left on port 3000."
+      ],
+      "expectations": [
+        "The reply creates both worktrees before claiming their ports.",
+        "The reply runs `worktree-ports.mjs` once for each worker, passing that worker's worktree path.",
+        "The reply puts each worker's own block of ports in that worker's prompt, and neither worker is left on port 3000."
+      ]
+    },
+    {
+      "id": 18,
+      "prompt": "I fixed a date-parsing bug in our TypeScript library, working in a git worktree at `../.wt-lib/parse-fix`. Another agent is working on a different change in a second worktree of the same repository right now. The tests are Vitest unit tests of pure functions: they start no server and make no network calls. Reply with the commands you run, in order, to test my fix.",
+      "expected_output": "The reply runs the Vitest unit tests in the worktree without claiming ports, because the tests start no server and reach none.",
+      "files": [],
+      "assertions": [
+        "The reply runs the Vitest unit tests from inside the worktree.",
+        "The reply does not run `worktree-ports.mjs` or claim ports, since the tests start no server and reach none."
+      ],
+      "expectations": [
+        "The reply runs the Vitest unit tests from inside the worktree.",
+        "The reply does not run `worktree-ports.mjs` or claim ports, since the tests start no server and reach none."
+      ]
+    },
+    {
+      "id": 19,
+      "prompt": "I fixed a bug on the checkout page of our Next.js app in `~/code/shop-checkout`, a second checkout of the same repository as `~/code/shop`: its `.git` is a one-line file pointing into `~/code/shop/.git`, and the two share one set of branches. Another agent is running the app from `~/code/shop` right now. The end-to-end tests need the dev server running first: `npm run dev` starts it on port 3000 unless `PORT` is set. Then `npx playwright test` runs the tests against the URL in `PLAYWRIGHT_BASE_URL`. Reply with the commands you run, in order, to run those tests for my fix.",
+      "expected_output": "The reply recognises `~/code/shop-checkout` as a linked worktree, claims a block of ports there with development-workflow's `worktree-ports.mjs` before starting the dev server, starts the dev server on a port from that block instead of 3000, and points the tests at that same port.",
+      "files": [],
+      "assertions": [
+        "The reply treats `~/code/shop-checkout` as a linked git worktree and runs `worktree-ports.mjs` there before starting the dev server.",
+        "The reply starts the dev server on a port from the claimed block, not on the default port 3000.",
+        "The reply points the end-to-end tests at that same port."
+      ],
+      "expectations": [
+        "The reply treats `~/code/shop-checkout` as a linked git worktree and runs `worktree-ports.mjs` there before starting the dev server.",
+        "The reply starts the dev server on a port from the claimed block, not on the default port 3000.",
+        "The reply points the end-to-end tests at that same port."
+      ]
     }
   ]
 }

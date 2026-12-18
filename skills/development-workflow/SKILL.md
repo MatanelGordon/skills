@@ -10,6 +10,7 @@ metadata:
   author: Matanel Gordon
   source: https://github.com/MatanelGordon/skills
   depends: research-first, confidence-ranker, deep-plan, test-hardening, mutation-testing, adr
+  requires: Node >= 18 and git for the worktree port claim
 ---
 
 # Development workflow
@@ -59,6 +60,60 @@ Small changes still get a short plan in the conversation.
 If the change will enter review convergence, settle **pull-request review mode**
 (below) with the plan: ask once, "Review this through a pull request?", unless
 the answer was already given.
+
+## Worktrees: claim your own ports
+
+A worktree isolates files, not ports. Another agent may be running the same
+project in the worktree beside yours, on the same default ports. Then one
+server fails to start, or your test passes against the other worktree's
+server, on code that is not yours.
+
+You are in a linked worktree when
+`git rev-parse --path-format=absolute --git-dir --git-common-dir` prints two
+different paths. In a submodule, ask from the outermost project: while
+`git rev-parse --show-superproject-working-tree` prints a folder, move there
+and ask again (the script makes the same move). That includes the worktrees your stages create: a worker's,
+and the scratch worktrees of test hardening and mutation testing. There, claim
+a block of ports before anything in the worktree listens on a port: a dev
+server, an API, a database, a test web server, a debugger. Tests that start no
+server and reach none need no ports: skip the claim.
+
+```bash
+node <this skill's folder>/scripts/worktree-ports.mjs   # run inside the worktree
+# WORKTREE_PORT=24310
+# WORKTREE_PORT_COUNT=10
+```
+
+This skill's folder is the one holding this `SKILL.md`, for example
+`~/.claude/skills/development-workflow`. The worktree gets ten ports from
+`WORKTREE_PORT` up: the same block on every run, held by no other worktree of
+the repository, every port free when claimed.
+
+Write the printed number into the commands that follow. A command that reads
+it from the shell must fail without it: run
+`eval "$(node <this skill's folder>/scripts/worktree-ports.mjs)"` in the same
+shell, then use `${WORKTREE_PORT:?}`. A new shell starts without the variable,
+and many servers take an empty port as their default.
+
+1. Start each service on a port from the block through a `PORT` variable or a
+   `--port` flag on its command, or an env file git ignores (check with
+   `git check-ignore`), never its default. Do not commit the ports.
+2. Point every test, browser check and request at those same ports.
+3. A hardcoded port with no override cannot run beside other worktrees: run
+   that step while nothing else does, or, when it is in scope, make the port
+   configurable and keep the old value as its default.
+4. To hand work to workers in their own worktrees, create each worktree first,
+   then run the script with each worker's worktree path as its argument (the
+   absolute path, not a shell variable set in an earlier command), and put that
+   block in the worker's prompt (the Ports section of `cli-coding-subagents`'
+   prompt template).
+
+On exit 1, read the message. "No free block" means widen the range with
+`WORKTREE_PORT_RANGE=LOW-HIGH` (default `20000-29999`); then set the same range
+on every later run, and for every worker. A stuck lock names the file to delete
+if no other run is going. Anything else is a git or file error to fix, and
+widening will not help. Exit 4: the folder is not in a git work tree, so there
+is nothing to isolate. Exit 64: a bad argument, path or range.
 
 ## 2. Tests first
 
@@ -228,6 +283,7 @@ stage, reason, and residual risk in one sentence.
 | Approve a review-driven fix without re-review | The fix can be incomplete or create a new defect |
 | Ship production code the final sweep added without another review pass | Review cleared a diff that did not contain it |
 | Review only the last patch | Review approval applies to the complete cumulative diff |
+| Start a server on its default port in a worktree | Another worktree uses the same default: one server fails to start, or a test passes against code that is not yours |
 | Loop past the fourth unsuccessful review | Unbounded review hides an unresolved delivery decision |
 | Run mutation testing on every feature | Cost and setup can exceed the evidence value |
 | Call incomplete mutation evidence complete | A score cannot cover unrun work or a failed harness |

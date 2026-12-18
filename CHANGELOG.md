@@ -12,6 +12,11 @@
   an engine running workers in parallel lets each server a test starts listen
   on port 0, or runs one worker: worker numbers are no guide, because
   StrykerJS numbers each restarted worker anew.
+- Known limit, now written in the script's header: a worktree made from a
+  submodule itself claims ports apart from the project's own worktrees, so the
+  two can draw the same block (about 1 in 1000 for a pair).
+- The signal test fails at once, instead of hanging, when the run ends before
+  it takes its lock.
 
 ## 1.25.0 — 2026-12-18
 

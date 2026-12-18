@@ -311,13 +311,23 @@ test('a run waits while another run for the worktree holds the lock, then prints
 const RIVAL_CLAIMS = 80;
 const LOCK_POLL_MS = 5;
 const HANDLER_SET_MS = 100;
+const SIGNAL_TEST_LIMIT_MS = 60_000;
+const ENDED = Symbol('ended');
 
-const lockAppears = async (lock) => {
-  while (!existsSync(lock)) await delay(LOCK_POLL_MS);
+// Waits for the run's lock, and fails as soon as the run ends without one: a run that
+// never locks must fail the test, not hang it.
+const lockAppears = async (lock, status) => {
+  const ended = status.then(() => ENDED);
+  while (!existsSync(lock)) {
+    if (await Promise.race([ended, delay(LOCK_POLL_MS)]) === ENDED) {
+      assert.fail(`the run exited with ${await status} before it took its lock`);
+    }
+  }
 };
 
 test('a signal that lands while a run is busy still ends it with 130 and frees the lock', {
   skip: process.platform === 'win32' && 'Windows cannot send a catchable SIGINT to a child process',
+  timeout: SIGNAL_TEST_LIMIT_MS,
 }, async (t) => {
   const { worktrees: [worktree, holder] } = makeRepository(t, 2);
   const bases = [32560, 32570, 32580, 32590];
@@ -333,7 +343,7 @@ test('a signal that lands while a run is busy still ends it with 130 and frees t
   const child = spawn(process.execPath, [SCRIPT], { cwd: worktree, env: scriptEnv('32560-32599') });
   const status = new Promise((resolve) => child.once('close', (code) => resolve(code)));
 
-  await lockAppears(lock);
+  await lockAppears(lock, status);
   await delay(HANDLER_SET_MS);
   child.kill('SIGINT');
 

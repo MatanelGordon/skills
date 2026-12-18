@@ -11,8 +11,11 @@
  * repository holds it, and every port in it was free when it was claimed. The
  * block of a removed or deleted worktree can be claimed again; a worktree made
  * again at the same path is probed like a new one. Inside a submodule of a
- * linked worktree, the claim is made for that worktree. Claims live in the
- * repository's git folder, so no working tree shows them.
+ * linked worktree, the claim is made for that worktree. A worktree made from a
+ * submodule itself (`git worktree add` run inside it) claims from that
+ * submodule's own pool, apart from the project's worktrees, so it can draw a
+ * block one of them holds. Claims live in the repository's git folder, so no
+ * working tree shows them.
  *
  * WORKTREE_PORT_RANGE=LOW-HIGH bounds the blocks. The default, 20000-29999,
  * sits below the range every common OS hands out for outgoing connections.

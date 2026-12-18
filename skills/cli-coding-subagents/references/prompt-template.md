@@ -74,6 +74,9 @@ the same project beside you on other ports. Start every server only on these
 ports, through a `PORT` variable or a `--port` flag on its command, and point
 every test and request at them. Never use a default port such as 3000, and never
 commit these ports.
+<If the claim ran with WORKTREE_PORT_RANGE set, add: "If you run
+worktree-ports.mjs yourself, set WORKTREE_PORT_RANGE=<range> first, or the
+ports above stop being yours.">
 
 ## Conventions
 - Follow the surrounding code's style, naming, and error handling.

@@ -9,8 +9,10 @@
  *
  * The same worktree gets the same block on every run. No other worktree of the
  * repository holds it, and every port in it was free when it was claimed. The
- * block of a removed or deleted worktree can be claimed again. Claims live in
- * the repository's git folder, so no working tree shows them.
+ * block of a removed or deleted worktree can be claimed again; a worktree made
+ * again at the same path is probed like a new one. Inside a submodule of a
+ * linked worktree, the claim is made for that worktree. Claims live in the
+ * repository's git folder, so no working tree shows them.
  *
  * WORKTREE_PORT_RANGE=LOW-HIGH bounds the blocks. The default, 20000-29999,
  * sits below the range every common OS hands out for outgoing connections.
@@ -35,8 +37,9 @@ const DEFAULT_RANGE = '20000-29999';
 const LOWEST_PORT = 1024;
 const HIGHEST_PORT = 65535;
 const CLAIMS_FOLDER = 'worktree-ports';
+const INCARNATION_FILE = 'worktree-ports-id';
 const OWNER_ID_LENGTH = 16;
-const CLAIM_NAME = new RegExp(`^(\\d+)-[0-9a-f]{${OWNER_ID_LENGTH}}$`);
+const CLAIM_NAME = new RegExp(`^(\\d+)-([0-9a-f]{${OWNER_ID_LENGTH}})$`);
 const HELD = 'held';
 const PROBING = 'probing';
 const CONTENDED_ATTEMPTS = 5;
@@ -49,17 +52,18 @@ const ABANDONED_LOCK_MS = 60000;
 const RELEASE_SIGNALS = Object.freeze(['SIGINT', 'SIGTERM']);
 const WINDOWS_BUSY_CODES = new Set(['EPERM', 'EACCES', 'EBUSY']);
 const EXIT = Object.freeze({ FAILED: 1, NOT_A_WORK_TREE: 4, USAGE: 64 });
-// What `git rev-parse --local-env-vars` lists: set by a hook or a caller, they would aim every
-// git call at the caller's repository and make other worktrees' live claims look stale.
-const LOCAL_GIT_VARIABLES = new Set([
-  'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_CONFIG', 'GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_COUNT',
-  'GIT_OBJECT_DIRECTORY', 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_IMPLICIT_WORK_TREE', 'GIT_GRAFT_FILE',
-  'GIT_INDEX_FILE', 'GIT_NO_REPLACE_OBJECTS', 'GIT_REPLACE_REF_BASE', 'GIT_PREFIX', 'GIT_SHALLOW_FILE',
-  'GIT_COMMON_DIR',
+// What `git rev-parse --local-env-vars` lists, less the config settings: set by a hook or a
+// caller, they would aim every git call at the caller's repository and make other worktrees'
+// live claims look stale. Config, such as a safe.directory a container sets, locates nothing.
+const REPOSITORY_GIT_VARIABLES = new Set([
+  'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_OBJECT_DIRECTORY', 'GIT_DIR', 'GIT_WORK_TREE',
+  'GIT_IMPLICIT_WORK_TREE', 'GIT_GRAFT_FILE', 'GIT_INDEX_FILE', 'GIT_NO_REPLACE_OBJECTS',
+  'GIT_REPLACE_REF_BASE', 'GIT_PREFIX', 'GIT_SHALLOW_FILE', 'GIT_COMMON_DIR',
 ]);
 // LC_ALL=C keeps git's messages in English, which is how "not a git repository" is recognised.
 const GIT_ENV = Object.freeze({
-  ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !LOCAL_GIT_VARIABLES.has(name.toUpperCase()))),
+  ...Object.fromEntries(Object.entries(process.env)
+    .filter(([name]) => !REPOSITORY_GIT_VARIABLES.has(name.toUpperCase()))),
   LC_ALL: 'C',
 });
 const BUSY = Symbol('busy');
@@ -134,13 +138,43 @@ const gitLocation = (path) => {
   return { root, common: canonical(resolve(root, withoutNewline(commonFolder.stdout))) };
 };
 
-const locate = (start) => {
-  const { root, common, error } = gitLocation(start);
+const gitFolder = (root) => {
+  const result = git(root, ['rev-parse', '--git-dir']);
+  if (result.status !== 0) throw new ExitError(EXIT.FAILED, `git rev-parse failed in ${root}: ${result.stderr.trim()}`);
+  return canonical(resolve(root, withoutNewline(result.stdout)));
+};
+
+const locationAt = (path) => {
+  const { root, common, error } = gitLocation(path);
   if (error !== undefined && isOutsideWorkTree(error)) {
-    throw new ExitError(EXIT.NOT_A_WORK_TREE, `not inside a git repository's work tree: ${start}`);
+    throw new ExitError(EXIT.NOT_A_WORK_TREE, `not inside a git repository's work tree: ${path}`);
   }
-  if (error !== undefined) throw new ExitError(EXIT.FAILED, `git rev-parse failed in ${start}: ${error}`);
-  return { root, common, folder: join(common, CLAIMS_FOLDER) };
+  if (error !== undefined) throw new ExitError(EXIT.FAILED, `git rev-parse failed in ${path}: ${error}`);
+  return { root, common, gitDir: gitFolder(root), folder: join(common, CLAIMS_FOLDER) };
+};
+
+const superproject = (root) => {
+  const result = git(root, ['rev-parse', '--show-superproject-working-tree']);
+  const path = result.status === 0 ? withoutNewline(result.stdout) : '';
+  return path === '' ? null : canonical(path);
+};
+
+const outermost = (root) => {
+  const parent = superproject(root);
+  return parent === null ? root : outermost(parent);
+};
+
+/**
+ * Each linked worktree checks its submodules out into repositories of its own,
+ * whose claims would never meet the other worktrees' claims. Inside one, the
+ * claim is made for the linked worktree around it.
+ */
+const locate = (start) => {
+  const here = locationAt(start);
+  const outer = outermost(here.root);
+  if (outer === here.root) return here;
+  const around = locationAt(outer);
+  return around.gitDir === around.common ? here : around;
 };
 
 /**
@@ -162,7 +196,22 @@ const isLiveOwner = (owner, common) => {
   }
 };
 
-const ownerId = (root) => createHash('sha256').update(root).digest('hex');
+const ownerId = (root) => createHash('sha256').update(root).digest('hex').slice(0, OWNER_ID_LENGTH);
+
+/**
+ * A worktree removed and made again at the same path gets a new git folder, so a
+ * token kept in it tells the two apart: a claim made under another token is the
+ * old worktree's, and a server the old worktree left may still hold its block.
+ * Called under the worktree's lock, so no other run writes the token.
+ */
+const incarnationOf = (gitDir) => {
+  const path = join(gitDir, INCARNATION_FILE);
+  const saved = readText(path);
+  if (typeof saved === 'string' && saved.trim() !== '') return saved.trim();
+  const token = randomBytes(8).toString('hex');
+  writeFileSync(path, `${token}\n`);
+  return token;
+};
 
 const readText = (path) => {
   try {
@@ -175,16 +224,18 @@ const readText = (path) => {
 };
 
 /**
- * A claim file `<first port>-<owner id>` holds the owner's path, then `probing` or `held`.
- * One that is there but cannot be read yet has no known owner, so it counts as a live rival.
+ * A claim file `<first port>-<owner id>` holds the owner's path, `probing` or `held`, and
+ * the owner's incarnation. Its name says whose it is. One that is there but cannot be read
+ * yet has no known path, so another worktree's counts as a live rival.
  */
 const readClaim = (folder, name) => {
   const match = CLAIM_NAME.exec(name);
   const text = match ? readText(join(folder, name)) : null;
-  if (text === BUSY) return [{ name, base: Number(match[1]), owner: null, isHeld: false }];
+  const claim = match ? { name, base: Number(match[1]), ownerId: match[2] } : null;
+  if (text === BUSY) return [{ ...claim, owner: null, isHeld: false, incarnation: null }];
   if (!text) return [];
-  const [owner, state] = text.split('\n');
-  return owner ? [{ name, base: Number(match[1]), owner, isHeld: state === HELD }] : [];
+  const [owner, state, incarnation] = text.split('\n');
+  return owner ? [{ ...claim, owner, isHeld: state === HELD, incarnation: incarnation || null }] : [];
 };
 
 const readClaims = (folder) => readdirSync(folder).flatMap((name) => readClaim(folder, name));
@@ -192,17 +243,17 @@ const readClaims = (folder) => readdirSync(folder).flatMap((name) => readClaim(f
 const removeClaim = (folder, name) => rmSync(join(folder, name), { force: true });
 
 // Written whole, then renamed into place, so a reader never sees a half-written claim.
-const writeClaim = (folder, base, root, state) => {
+const writeClaim = ({ root, folder, incarnation }, base, state) => {
   const temporary = join(folder, `.tmp-${randomBytes(8).toString('hex')}`);
-  const name = `${base}-${ownerId(root).slice(0, OWNER_ID_LENGTH)}`;
-  writeFileSync(temporary, `${root}\n${state}\n`);
+  const name = `${base}-${ownerId(root)}`;
+  writeFileSync(temporary, `${root}\n${state}\n${incarnation}\n`);
   renameSync(temporary, join(folder, name));
   return name;
 };
 
 /** Other worktrees' live claims on a block. Claims whose worktree is gone are removed. */
 const rivalClaims = ({ root, common, folder }, base) => {
-  const others = readClaims(folder).filter((claim) => claim.base === base && claim.owner !== root);
+  const others = readClaims(folder).filter((claim) => claim.base === base && claim.ownerId !== ownerId(root));
   const liveness = others.map((claim) => ({ claim, isLive: claim.owner === null || isLiveOwner(claim.owner, common) }));
   liveness.filter(({ isLive }) => !isLive).forEach(({ claim }) => removeClaim(folder, claim.name));
   return liveness.filter(({ isLive }) => isLive).map(({ claim }) => claim);
@@ -244,13 +295,13 @@ const isBlockFree = async (base) => (
  * The claim turns `held` only once every port has been probed free.
  */
 const tryBlock = async (location, base) => {
-  const { root, folder } = location;
+  const { folder } = location;
   for (let attempt = 0; attempt < CONTENDED_ATTEMPTS; attempt += 1) {
     if (rivalClaims(location, base).length > 0) return false;
-    const name = writeClaim(folder, base, root, PROBING);
+    const name = writeClaim(location, base, PROBING);
     if (rivalClaims(location, base).length === 0) {
       if (await isBlockFree(base)) {
-        writeClaim(folder, base, root, HELD);
+        writeClaim(location, base, HELD);
         return true;
       }
       removeClaim(folder, name);
@@ -268,17 +319,22 @@ const candidateOrder = (bases, root) => {
   return bases.map((_, index) => bases[(start + index) % bases.length]);
 };
 
+const isCurrent = (claim, incarnation) => claim.isHeld && claim.incarnation === incarnation;
+
 /**
- * The worktree's own block in this range. A `probing` claim was left by a run
- * that died part-way, so it counts only as tryBlock would have let it: no live
- * rival on the block, and every port probed free.
+ * The worktree's own block in this range: the one it holds, or else one it can
+ * check. A `probing` claim was left by a run that died part-way, and a claim of
+ * an earlier incarnation by a worktree since removed, so either counts only as
+ * tryBlock would have let it: no live rival on the block, every port probed free.
  */
 const keptBlock = async (location, ownInRange) => {
-  const { root, folder } = location;
-  for (const claim of ownInRange) {
-    if (claim.isHeld) return claim.base;
+  const { folder, incarnation } = location;
+  const current = ownInRange.find((claim) => isCurrent(claim, incarnation));
+  if (current) return current.base;
+  const heldFirst = [...ownInRange].sort((left, right) => Number(right.isHeld) - Number(left.isHeld));
+  for (const claim of heldFirst) {
     if (rivalClaims(location, claim.base).length === 0 && await isBlockFree(claim.base)) {
-      writeClaim(folder, claim.base, root, HELD);
+      writeClaim(location, claim.base, HELD);
       return claim.base;
     }
     removeClaim(folder, claim.name);
@@ -296,9 +352,10 @@ const newBlock = async (location, range) => {
 
 // Older claims of this worktree are released only once a block is in hand, so a
 // failed run leaves the worktree holding what it held.
-const claimBlock = async (location, range) => {
+const claimBlock = async (place, range) => {
+  const location = { ...place, incarnation: incarnationOf(place.gitDir) };
   const { root, folder } = location;
-  const own = readClaims(folder).filter((claim) => claim.owner === root);
+  const own = readClaims(folder).filter((claim) => claim.ownerId === ownerId(root));
   const ownInRange = own.filter((claim) => range.bases.includes(claim.base));
   const base = (await keptBlock(location, ownInRange)) ?? (await newBlock(location, range));
   own.filter((claim) => claim.base !== base).forEach((claim) => removeClaim(folder, claim.name));
@@ -391,7 +448,7 @@ const releaseOnSignals = (lock, token) => RELEASE_SIGNALS.map((signal) => {
  */
 const withWorktreeLock = async ({ root, folder }, action) => {
   mkdirSync(folder, { recursive: true });
-  const lock = join(folder, `${ownerId(root).slice(0, OWNER_ID_LENGTH)}.lock`);
+  const lock = join(folder, `${ownerId(root)}.lock`);
   const token = randomBytes(8).toString('hex');
   const deadline = Date.now() + LOCK_WAIT_MS;
   while (!tryLock(lock, token)) {
@@ -407,6 +464,8 @@ const withWorktreeLock = async ({ root, folder }, action) => {
   try {
     return await action();
   } finally {
+    // A signal that came during the action is handled before its handler goes, not lost.
+    await new Promise(setImmediate);
     unsubscribe.forEach((remove) => remove());
     releaseLock(lock, token);
   }

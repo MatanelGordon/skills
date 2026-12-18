@@ -70,7 +70,9 @@ server, on code that is not yours.
 
 You are in a linked worktree when
 `git rev-parse --path-format=absolute --git-dir --git-common-dir` prints two
-different paths. That includes the worktrees your stages create: a worker's,
+different paths. In a submodule, ask from the outermost project: while
+`git rev-parse --show-superproject-working-tree` prints a folder, move there
+and ask again (the script makes the same move). That includes the worktrees your stages create: a worker's,
 and the scratch worktrees of test hardening and mutation testing. There, claim
 a block of ports before anything in the worktree listens on a port: a dev
 server, an API, a database, a test web server, a debugger. Tests that start no
@@ -86,6 +88,12 @@ This skill's folder is the one holding this `SKILL.md`, for example
 `~/.claude/skills/development-workflow`. The worktree gets ten ports from
 `WORKTREE_PORT` up: the same block on every run, held by no other worktree of
 the repository, every port free when claimed.
+
+Write the printed number into the commands that follow. A command that reads
+it from the shell must fail without it: run
+`eval "$(node <this skill's folder>/scripts/worktree-ports.mjs)"` in the same
+shell, then use `${WORKTREE_PORT:?}`. A new shell starts without the variable,
+and many servers take an empty port as their default.
 
 1. Start each service on a port from the block through a `PORT` variable or a
    `--port` flag on its command, or an env file git ignores (check with

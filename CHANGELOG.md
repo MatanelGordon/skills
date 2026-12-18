@@ -13,7 +13,9 @@
   written and then checked for rivals, so no working tree shows them; runs for
   one worktree take turns behind a lock file, so they all print the same block.
   A removed worktree frees its block, and a failed run keeps the block it had.
-  The idea follows Conductor's per-workspace port range, worktrunk's
+  A worktree made again at the same path probes its old block like a new one,
+  and inside a submodule of a linked worktree the claim is made for that
+  worktree. The idea follows Conductor's per-workspace port range, worktrunk's
   `hash_port` and wtdev; none of them is a dependency.
 - `cli-coding-subagents`' prompt template gains a Ports section for workers
   whose task starts or tests a server, and `test-hardening` and

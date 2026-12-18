@@ -47,7 +47,8 @@ procedure directly and does not dispatch another copy of itself.
    mutate the feature checkout. Hash/check the production diff before and after.
    If tests in a scratch worktree start or reach a server, claim its ports first
    with `development-workflow`'s `worktree-ports.mjs` (in that skill's
-   `scripts/`), so the proof never runs against another worktree's server.
+   `scripts/`), start servers on that block and point the tests at it, so the
+   proof never runs against another worktree's server.
    Without that skill, say the proof's ports were not isolated.
 7. **Finish.** Run the full relevant suite and report additions, omissions, and
    residual risk.

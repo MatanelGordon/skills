@@ -8,10 +8,10 @@
   of replaced, so a worktree's own server never makes it give up its block.
   New tests pin the held-first order, the walk out of nested submodules and
   the owner check for a worktree folder that lost its `.git`.
-- Workers' worktrees are created from the outermost project, never from inside
-  a submodule (`development-workflow`, `cli-coding-subagents`), and
-  `mutation-testing` gives each parallel engine worker its own port from the
-  block (`WORKTREE_PORT` plus StrykerJS's `STRYKER_MUTATOR_WORKER`).
+- `mutation-testing` passes the block to the engine on its command line, and
+  an engine running workers in parallel lets each server a test starts listen
+  on port 0, or runs one worker: worker numbers are no guide, because
+  StrykerJS numbers each restarted worker anew.
 
 ## 1.25.0 — 2026-12-18
 

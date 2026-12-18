@@ -304,8 +304,9 @@ test('a run waits while another run for the worktree holds the lock, then prints
   assert.equal(claimedPort(await pending), 32100);
 });
 
-// Live rival claims on every block keep the run busy without a pause, so a signal sent while it
-// holds the lock waits until the end. The handler is set just after the lock is taken, so the
+// The run first probes a block another program holds, so it carries on from I/O as a real run
+// does, then checks live rival claims on every other block without a pause: a signal sent while
+// it holds the lock waits until the end. The handler is set just after the lock is taken, so the
 // signal goes a moment later; the rival checks take far longer than that.
 const RIVAL_CLAIMS = 80;
 const LOCK_POLL_MS = 5;
@@ -319,8 +320,12 @@ test('a signal that lands while a run is busy still ends it with 130 and frees t
   skip: process.platform === 'win32' && 'Windows cannot send a catchable SIGINT to a child process',
 }, async (t) => {
   const { worktrees: [worktree, holder] } = makeRepository(t, 2);
+  const bases = [32560, 32570, 32580, 32590];
+  const first = bases[Number.parseInt(ownerId(worktree).slice(0, 8), 16) % bases.length];
+  await listenOn(t, first + 3, '127.0.0.1');
   const owner = realpathSync.native(holder);
-  Array.from({ length: RIVAL_CLAIMS }, (_, index) => 32560 + (index % 4) * BLOCK_SIZE).forEach((base) => {
+  const rivalBases = bases.filter((base) => base !== first);
+  Array.from({ length: RIVAL_CLAIMS }, (_, index) => rivalBases[index % rivalBases.length]).forEach((base) => {
     const id = createHash('sha256').update(`${base}-${Math.random()}`).digest('hex').slice(0, 16);
     writeFileSync(join(claimsFolder(worktree), `${base}-${id}`), `${owner}\nheld\n`);
   });
@@ -377,7 +382,7 @@ test('a run that finds no free block leaves the worktree the block it held', asy
 });
 
 // A run killed while it tried a new range leaves a half-done claim beside the held one.
-// Eight of them, because which claim a folder lists first is up to the file system.
+// Some sit on lower blocks, whose claims are listed before the held one.
 test('a worktree keeps its held block over half-done claims a killed run left', async (t) => {
   const { worktrees: [worktree, other] } = makeRepository(t, 2);
   assert.equal(claimedPort(await claim(worktree, { range: '31750-31759' })), 31750);
@@ -389,10 +394,8 @@ test('a worktree keeps its held block over half-done claims a killed run left', 
   assert.equal(claimedPort(await claim(other, { range: '31710-31719' })), 31710, 'a half-done claim was kept');
 });
 
-// On Windows a claim file another run is replacing cannot be read for a moment, so the text
-// inside cannot be what says whose it is; its name can.
 // A worktree made again at the same path finds its old held claim beside half-done ones; the held
-// one is checked first. Seven half-done claims, because the listing order is the file system's.
+// one is checked first, though half-done claims on lower blocks are listed before it.
 test('a worktree made again checks its old held block before half-done claims', async (t) => {
   const { worktrees: [worktree] } = makeRepository(t, 1);
   const root = realpathSync.native(worktree);
@@ -418,6 +421,8 @@ test('a worktree folder inside the main checkout that lost its .git frees its bl
   assert.equal(claimedPort(await claim(other, { range })), 32120);
 });
 
+// On Windows a claim file another run is replacing cannot be read for a moment, so the text
+// inside cannot be what says whose it is; its name can.
 test('a claim belongs to the worktree its file name names, whatever text it holds', async (t) => {
   const { worktrees: [worktree, other] } = makeRepository(t, 2);
   writeFileSync(claimPath(worktree, 32610), `${realpathSync.native(other)}\nheld\n`);
@@ -745,7 +750,6 @@ test('development-workflow has a worktree claim its ports before anything listen
   assert.match(skill, /Exit 64/);
   assert.match(skill, /git rev-parse --show-superproject-working-tree/);
   assert.match(skill, /\$\{WORKTREE_PORT:\?\}/);
-  assert.match(skill, /from the outermost project, never from inside a submodule/);
 });
 
 test('worker prompts and scratch worktrees in the sibling skills claim ports too', () => {
@@ -759,8 +763,9 @@ test('worker prompts and scratch worktrees in the sibling skills claim ports too
   assert.match(dispatch, /development-workflow\/scripts\/worktree-ports\.mjs` with the absolute path `wt\.sh new` printed/);
   assert.match(read('skills/test-hardening/SKILL.md'), /scratch worktree[^.]*claim its ports first/);
   assert.match(read('skills/mutation-testing/SKILL.md'), /claim the worktree's ports first/);
-  assert.match(dispatch, /Run `wt\.sh new` from the outermost project, never from inside a submodule/);
-  assert.match(read('skills/mutation-testing/SKILL.md'), /each worker its own port from the block[^.]*STRYKER_MUTATOR_WORKER/);
+  assert.match(read('skills/mutation-testing/SKILL.md'), /listen on port 0[^.]*run one worker/);
+  assert.match(read('skills/mutation-testing/SKILL.md'), /WORKTREE_PORT=\$\{WORKTREE_PORT:\?\}/);
+  assert.doesNotMatch(`${dispatch} ${read('skills/development-workflow/SKILL.md')}`, /outermost project, never from inside a submodule/);
   for (const sibling of ['test-hardening', 'mutation-testing']) {
     assert.match(read(`skills/${sibling}/SKILL.md`), /start servers on that block and point the tests at it/);
   }

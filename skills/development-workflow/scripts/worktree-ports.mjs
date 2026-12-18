@@ -218,7 +218,10 @@ const incarnationOf = async (gitDir) => {
   const deadline = Date.now() + BUSY_READ_WAIT_MS;
   for (let saved = readText(path); ; saved = readText(path)) {
     if (saved !== BUSY) return saved && saved.trim() !== '' ? saved.trim() : newIncarnation(path);
-    if (Date.now() > deadline) throw new ExitError(EXIT.FAILED, `cannot read ${path}: another program keeps it open`);
+    if (Date.now() > deadline) {
+      throw new ExitError(EXIT.FAILED, `cannot read ${path} (EPERM, EACCES or EBUSY for over a second):`
+        + ' another program keeps it open, or this user may not read it');
+    }
     await sleep(LOCK_POLL_MS);
   }
 };

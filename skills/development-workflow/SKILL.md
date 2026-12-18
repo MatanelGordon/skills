@@ -103,8 +103,7 @@ and many servers take an empty port as their default.
    that step while nothing else does, or, when it is in scope, make the port
    configurable and keep the old value as its default.
 4. To hand work to workers in their own worktrees, create each worktree first,
-   from the outermost project, never from inside a submodule (a submodule's
-   worktree claims ports apart from yours), then run the script with each worker's worktree path as its argument (the
+   then run the script with each worker's worktree path as its argument (the
    absolute path, not a shell variable set in an earlier command), and put that
    block in the worker's prompt (the Ports section of `cli-coding-subagents`'
    prompt template).

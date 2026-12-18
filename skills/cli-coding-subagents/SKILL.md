@@ -150,9 +150,7 @@ exists, run `node <skills folder>/development-workflow/scripts/worktree-ports.mj
 with the absolute path `wt.sh new` printed (a variable from an earlier shell
 may be empty), and fill the prompt's Ports section from its output. The
 script ships with `development-workflow`, beside this skill; without it, tell
-the user the workers' ports are not isolated. Run `wt.sh new` from the
-outermost project, never from inside a submodule: a submodule's worktree
-claims its ports apart from the worktree around it.
+the user the workers' ports are not isolated.
 
 If `wt.sh new` exits 4, the project is not a git repository: no worktree and
 no `git init` unless the user agrees. The worker runs in the project directory

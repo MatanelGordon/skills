@@ -20,8 +20,9 @@
 # Wrappers: the user's own shell ($SHELL, bash or zsh) may wrap codex or copilot
 # in an alias or a function. Each one prints a WRAPPED line, and the agent asks
 # the user once whether workers launch through the wrapper or straight to the
-# CLI. CLI_SUBAGENTS_LAUNCH=direct or =wrapper answers for good. Wrappers never
-# change the exit code; --json lists them under "wrappers".
+# CLI. CLI_SUBAGENTS_LAUNCH=direct or =wrapper answers for good; direct skips
+# the check. Wrappers never change the exit code; --json lists them under
+# "wrappers", and "wrapper_check" says whether the shell was asked.
 #
 # This script never spends API tokens: codex usage is read from local session
 # files, copilot usage from the GitHub REST API.
@@ -382,11 +383,15 @@ if [ "$TARGET" = "copilot" ] || [ "$TARGET" = "all" ]; then check_copilot; fi
 # ---------------------------------------------------------------- wrappers
 # Aliases and functions live in the interactive shell's startup files, which
 # this script never reads, so that shell is asked, in a session of its own.
-# Its answer ends with a marker and goes to a file: a job the startup files
-# leave running can hold an output pipe open long after the answer. zsh reads
-# every startup file as an interactive login shell; bash reads its login files
-# or ~/.bashrc, never both, so it is asked both ways. Everything the probe
-# started is killed once it has answered, or after WRAPPER_PROBE_SECONDS.
+# zsh reads every startup file as an interactive login shell; bash reads its
+# login files or ~/.bashrc, never both, so it is asked both ways. The shell
+# writes its answer to a file only the question names, ending with a marker,
+# so nothing the startup files print or leave running can bury the answer or
+# hold it open. Once the shell has answered, or WRAPPER_PROBE_SECONDS have
+# passed for all of it, every process still in that session is killed; a
+# daemon that started a session of its own is left alone.
+# CLI_SUBAGENTS_LAUNCH=direct skips the check: a direct launch skips wrappers
+# whatever the shell would say.
 # Prints {"check": {"shell", "result"}, "wrappers": [{tool, kind, shell, flags, launch}]}.
 WRAPPER_PROBE_SECONDS=8
 probe_wrappers() { # tools...
@@ -394,39 +399,83 @@ probe_wrappers() { # tools...
 import json, os, signal, subprocess, sys, tempfile, time
 shell, seconds, launch, tools = sys.argv[1], float(sys.argv[2]), sys.argv[3], sys.argv[4:]
 name = os.path.basename(shell) if shell else "none"
-QUERIES = {"bash": 'type -t -- "$n" 2>/dev/null', "zsh": 'whence -w -- "$n" 2>/dev/null'}
+QUERIES = {"bash": 'builtin type -t -- "$n"', "zsh": 'builtin whence -w -- "$n"'}
 FLAGS = {"bash": ["-lic", "-ic"], "zsh": ["-lic"]}
-MARK, END, POLL_SECONDS, REAP_SECONDS = "__cli_subagents_wrappers__", "__cli_subagents_done__", 0.05, 1
+END, POLL_SECONDS, EXIT_GRACE_SECONDS, REAP_SECONDS = "__cli_subagents_done__", 0.05, 0.5, 1
+KILL_ROUNDS = 3  # a process killed while it starts another leaves that one for the next round
+QUIET = subprocess.DEVNULL
 
-def answer_in(text):
-    body = text.split(MARK, 1)[1] if MARK in text else ""
-    return body.split(END, 1)[0] if END in body else None
+def read(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as answer:
+            return answer.read()
+    except FileNotFoundError:
+        return ""
 
-def ask(flags, deadline):
-    """One shell, asked once: ("checked", {tool: kind}) or a reason it gave no answer."""
-    script = ('printf "%s\\n" ' + MARK + '; for n in "$@"; do printf "%s " "$n"; '
-              + QUERIES[name] + ' || echo; done; printf "%s\\n" ' + END)
-    with tempfile.TemporaryFile() as out:
+def wait_for_answer(proc, path, deadline):
+    """The answer once its marker is written, or None when the shell exits or time runs out."""
+    while True:
+        exited = proc.poll() is not None
+        text = read(path)
+        if END in text:
+            return text.split(END, 1)[0]
+        if exited or time.monotonic() > deadline:
+            return None
+        time.sleep(POLL_SECONDS)
+
+def session_members(session):
+    """Every process in the session, whatever its process group. macOS pkill has no -s."""
+    try:
+        listing = subprocess.run(["ps", "-A", "-o", "pid="], capture_output=True, text=True, check=False).stdout
+    except OSError:
+        return []  # no ps: the shell's own process group is all that can be found
+    members = []
+    for word in listing.split():
         try:
-            proc = subprocess.Popen([shell, flags, script, name, *tools], stdin=subprocess.DEVNULL,
-                                    stdout=out, stderr=subprocess.DEVNULL, start_new_session=True)
-        except OSError:
-            return "unsupported", {}
-        while True:
-            exited = proc.poll() is not None
-            out.seek(0)
-            answer = answer_in(out.read().decode("utf-8", "replace"))
-            if answer is not None or exited or time.monotonic() > deadline:
-                break
-            time.sleep(POLL_SECONDS)
+            if os.getsid(int(word)) == session:
+                members.append(int(word))
+        except (OSError, ValueError):
+            pass  # ended since the listing, or another user's
+    return members
+
+def stop_session(proc, answered):
+    """Kills what is left in the probe's session; a shell that answered first gets a moment to exit."""
+    if answered:
         try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except OSError:
-            pass  # gone already, or a job that left the session: not ours to stop
-        try:
-            proc.wait(timeout=REAP_SECONDS)
+            proc.wait(timeout=EXIT_GRACE_SECONDS)
         except subprocess.TimeoutExpired:
             pass
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except OSError:
+        pass  # that group has ended already
+    for _ in range(KILL_ROUNDS):
+        members = session_members(proc.pid)
+        if not members:
+            break
+        for pid in members:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except OSError:
+                pass  # ended already
+    try:
+        proc.wait(timeout=REAP_SECONDS)
+    except subprocess.TimeoutExpired:
+        pass
+
+def ask(flags, deadline, folder):
+    """One shell, asked once: ("checked", {tool: kind}) or the reason it gave no answer."""
+    path = os.path.join(folder, flags.lstrip("-"))
+    script = ('f=$1; shift; for n in "$@"; do builtin printf "%s %s\\n" "$n" "$(' + QUERIES[name]
+              + ' 2>/dev/null)" >> "$f"; done; builtin printf "%s\\n" ' + END + ' >> "$f"')
+    try:
+        proc = subprocess.Popen([shell, flags, script, name, path, *tools], stdin=QUIET, stdout=QUIET,
+                                stderr=QUIET, start_new_session=True)
+    except OSError:
+        return "unsupported", {}
+    answer = wait_for_answer(proc, path, deadline)
+    exited = proc.poll() is not None
+    stop_session(proc, answered=answer is not None)
     if answer is None:
         return ("no answer" if exited else "timed out"), {}
     kinds = {}
@@ -439,16 +488,20 @@ def ask(flags, deadline):
 def report(result, wrappers=()):
     print(json.dumps({"check": {"shell": name, "result": result}, "wrappers": list(wrappers)}))
 
+if launch == "direct":
+    report("skipped")
+    sys.exit(0)
 if name not in FLAGS or not os.access(shell, os.X_OK):
     report("unsupported")
     sys.exit(0)
 deadline = time.monotonic() + seconds
 result, found = "checked", {}
-for flags in FLAGS[name]:
-    outcome, kinds = ask(flags, deadline)
-    result = result if outcome == "checked" else (result if result != "checked" else outcome)
-    for tool, kind in kinds.items():
-        found.setdefault(tool, {"tool": tool, "kind": kind, "shell": name, "flags": flags, "launch": launch})
+with tempfile.TemporaryDirectory(prefix="cli-subagents-") as folder:
+    for flags in FLAGS[name]:
+        outcome, kinds = ask(flags, deadline, folder)
+        result = outcome if result == "checked" else result
+        for tool, kind in kinds.items():
+            found.setdefault(tool, {"tool": tool, "kind": kind, "shell": name, "flags": flags, "launch": launch})
 report(result, [found[tool] for tool in tools if tool in found])
 PY
 }
@@ -462,7 +515,7 @@ def line(tool, status, detail, action):
     print(f"{tool:<8} {status:<14} {detail}")
     print(f"{'':<8} {'':<14} -> {action}")
 check = report["check"]
-if check["result"] != "checked":
+if check["result"] not in ("checked", "skipped"):
     reason = {"timed out": "did not answer in time", "no answer": "exited before answering"}.get(
         check["result"], "is not bash or zsh")
     standing = "" if choice == "ask" else f" (standing answer: CLI_SUBAGENTS_LAUNCH={choice})"
@@ -472,11 +525,9 @@ if check["result"] != "checked":
 for wrapper in report["wrappers"]:
     tool, launch = wrapper["tool"], wrapper["launch"]
     through = f"\"$SHELL\" {wrapper['flags']} '{tool} \"$@\"' {tool} ..."
-    action = {
-        "direct": f"launch it directly: command {tool} ... (CLI_SUBAGENTS_LAUNCH=direct)",
-        "wrapper": f"launch through the wrapper: {through} (CLI_SUBAGENTS_LAUNCH=wrapper)",
-    }.get(launch, f"ask the user once: through the wrapper ({through}) or directly (command {tool} ...)?"
-                  " CLI_SUBAGENTS_LAUNCH=wrapper or =direct answers for good")
+    action = (f"launch through the wrapper: {through} (CLI_SUBAGENTS_LAUNCH=wrapper)" if launch == "wrapper"
+              else f"ask the user once: through the wrapper ({through}) or directly (command {tool} ...)?"
+                   " CLI_SUBAGENTS_LAUNCH=wrapper or =direct answers for good")
     line(tool, "WRAPPED", f"a {wrapper['shell']} {wrapper['kind']}, not the {tool} CLI itself", action)
 PY
 }

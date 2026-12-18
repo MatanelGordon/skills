@@ -121,7 +121,8 @@ dispatch: "`codex` is a zsh function on this machine, not the CLI itself.
 Should workers launch through it, or run the CLI directly?" The answer holds
 for the session. `CLI_SUBAGENTS_LAUNCH=direct` or `CLI_SUBAGENTS_LAUNCH=wrapper`
 in the user's environment answers for good, and pre-flight then prints that
-answer instead of asking. Directly, which is also how every launch goes when
+answer instead of asking. `CLI_SUBAGENTS_LAUNCH=direct` also skips the check,
+since a direct launch skips any wrapper. Directly, which is also how every launch goes when
 there is no wrapper: `command codex …` and `command copilot …`, as the
 dispatch blocks show, which skip aliases and functions even where your own
 shell loaded them. Through the wrapper: the form in
@@ -129,7 +130,10 @@ shell loaded them. Through the wrapper: the form in
 `NOT CHECKED` line means pre-flight could not ask the user's shell (not bash
 or zsh, or no answer in time): run `type codex copilot` in your own shell and
 treat an alias or a function there the same way; when the user's shell is
-another one, such as fish, ask the user whether it wraps them. Resumes launch
+another one, such as fish, ask the user whether it wraps them. The check runs
+without a terminal, and a startup file can behave differently there, so if
+`type codex copilot` in your own shell ever shows an alias or a function
+that pre-flight did not report, treat it as `WRAPPED`. Resumes launch
 directly either way, and invocation.md says why. OpenRouter mode launches
 through `ori`, which starts the CLI itself, so the question does not arise
 there.

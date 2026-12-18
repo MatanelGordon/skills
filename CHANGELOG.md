@@ -8,9 +8,11 @@
   such as a wrapper that runs agents in a terminal multiplexer. Each one prints
   a `WRAPPED` line with the shell flags that found it, and the agent asks once
   whether workers launch through the wrapper or straight to the CLI;
-  `CLI_SUBAGENTS_LAUNCH=direct` or `=wrapper` answers for good. A job the
-  startup files leave running no longer delays the answer, and a shell other
-  than bash or zsh tells the agent to ask the user. Every dispatch line now
+  `CLI_SUBAGENTS_LAUNCH=direct` or `=wrapper` answers for good, and `direct`
+  skips the check. The shell writes its answer to a file of its own, so
+  nothing its startup files print or leave running can bury or delay it, and
+  every process left in the check's session is stopped afterwards. A shell
+  other than bash or zsh tells the agent to ask the user. Every dispatch line now
   starts with `command codex`, so a wrapper loaded into the agent's own shell
   never catches a worker by accident, and pre-flight's own calls skip wrappers
   too. `references/invocation.md` shows the launch through the wrapper and

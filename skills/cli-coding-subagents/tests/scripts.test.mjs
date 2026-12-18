@@ -427,16 +427,40 @@ test('precheck.sh asks before copilot bills paid overage, and stops when overage
 // Wrappers live in interactive shell config, so precheck has to ask that shell, not its own.
 const BASH = run('sh', ['-c', 'command -v bash']).stdout.trim();
 const ZSH = run('sh', ['-c', 'command -v zsh']).stdout.trim();
-const PROBE_LIMIT_MS = 15000;
+// One 8 s limit covers every startup file the check reads; two of them would take 16 s.
+const PROBE_LIMIT_MS = 12000;
 const PROMPT_ANSWER_MS = 5000;
+const REAP_WAIT_MS = 2000;
+const REAP_POLL_MS = 50;
+const LOGGED_IN = { codex: 'echo "Logged in using ChatGPT"' };
 
-const precheckWithShell = (t, { shell = BASH, rc = '', files = {}, env = {}, args = ['codex', '--json'] } = {}) => {
+const precheckWithShell = (t, { shell = BASH, rc = '', files = {}, env = {}, args = ['codex', '--json'], bins = LOGGED_IN } = {}) => {
   const root = scratch(t);
   writeFileSync(join(root, '.bashrc'), `${rc}\n`);
   writeFileSync(join(root, '.zshrc'), `${rc}\n`);
   Object.entries(files).forEach(([name, content]) => writeFileSync(join(root, name), `${content}\n`));
-  const path = fakeBin(root, { codex: 'echo "Logged in using ChatGPT"' });
-  return run('bash', [join(SCRIPTS, 'precheck.sh'), ...args], { env: { HOME: root, ZDOTDIR: root, PATH: path, SHELL: shell, ...env } });
+  const path = fakeBin(root, bins);
+  const result = run('bash', [join(SCRIPTS, 'precheck.sh'), ...args], { env: { HOME: root, ZDOTDIR: root, PATH: path, SHELL: shell, ...env } });
+  return { ...result, home: root };
+};
+
+const isRunning = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+// The pids a startup file wrote to `pids` in its home that still run once the probe's
+// leftovers have had time to be reaped. The test stops any it finds.
+const survivors = async (t, home) => {
+  const pids = readFileSync(join(home, 'pids'), 'utf8').split(/\s+/).filter(Boolean).map(Number);
+  t.after(() => pids.filter(isRunning).forEach((pid) => process.kill(pid, 'SIGKILL')));
+  const deadline = Date.now() + REAP_WAIT_MS;
+  while (pids.some(isRunning) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, REAP_POLL_MS));
+  return pids.filter(isRunning);
 };
 
 const reportOf = (result) => {
@@ -470,6 +494,10 @@ test('precheck.sh checks copilot too, and runs neither wrapper while it checks',
   // A bash function the user exported reaches every bash script, this one included.
   const exported = precheckWithShell(t, { env: { 'BASH_FUNC_codex%%': '() {  echo "Not logged in"\n}' } });
   assert.equal(exported.status, EXIT.ok, `precheck ran the wrapper: ${exported.stdout}`);
+  // An exported function is not the CLI: with no codex binary, codex is missing.
+  const missing = precheckWithShell(t, { bins: {}, env: { 'BASH_FUNC_codex%%': '() {  echo "Logged in"\n}' }, args: ['codex'] });
+  assert.equal(missing.status, EXIT.unavailable, missing.stdout);
+  assert.match(missing.stdout, /codex not on PATH/);
 });
 
 test('precheck.sh reports no wrapper when the user\'s shell runs the CLI itself', options, (t) => {
@@ -479,20 +507,43 @@ test('precheck.sh reports no wrapper when the user\'s shell runs the CLI itself'
   assert.deepEqual(reportOf(precheckWithShell(t, { rc: 'echo "codex function"' })).wrappers, []);
 });
 
-test('precheck.sh takes the shell\'s answer at once, even when startup leaves a job running', options, (t) => {
+test('precheck.sh takes the shell\'s answer at once, even when startup leaves a job running', options, async (t) => {
   const started = Date.now();
-  const report = reportOf(precheckWithShell(t, { rc: 'codex() { :; }\nsleep 20 &' }));
+  const rc = 'codex() { :; }\nsleep 20 & echo $! >> "$HOME/pids"\nset -m 2>/dev/null; sleep 21 & echo $! >> "$HOME/pids"';
+  const result = precheckWithShell(t, { rc });
   assert.ok(Date.now() - started < PROMPT_ANSWER_MS, `precheck waited ${Date.now() - started} ms for a background job`);
+  const report = reportOf(result);
   assert.deepEqual(report.wrapper_check, { shell: 'bash', result: 'checked' });
   assert.equal(report.wrappers[0].kind, 'function');
+  // Every job the check's shell started is stopped, even one in a process group of its own.
+  assert.deepEqual(await survivors(t, result.home), []);
+});
+
+test('precheck.sh hears the answer through a startup job that keeps printing', options, (t) => {
+  const rc = 'codex() { :; }\ncopilot() { :; }\nwhile :; do echo "bg log line"; done &';
+  for (const shell of [BASH, ZSH].filter(Boolean)) {
+    for (let round = 0; round < 3; round += 1) {
+      // Exit 40 here only says copilot is not installed; the wrappers are what is checked.
+      const report = JSON.parse(precheckWithShell(t, { shell, rc, args: ['all', '--json'] }).stdout);
+      assert.equal(report.wrapper_check.result, 'checked', `${shell}, round ${round}`);
+      assert.deepEqual(report.wrappers.map(({ tool }) => tool), ['codex', 'copilot'], `${shell}, round ${round}`);
+    }
+  }
 });
 
 test('CLI_SUBAGENTS_LAUNCH answers for good, and a value it does not know is refused', options, (t) => {
   const rc = 'codex() { :; }';
-  for (const launch of ['direct', 'wrapper']) {
-    assert.equal(reportOf(precheckWithShell(t, { rc, env: { CLI_SUBAGENTS_LAUNCH: launch } })).wrappers[0].launch, launch);
-    assert.doesNotMatch(precheckWithShell(t, { rc, env: { CLI_SUBAGENTS_LAUNCH: launch }, args: ['codex'] }).stdout, /ASK THE USER/);
-  }
+  assert.equal(reportOf(precheckWithShell(t, { rc, env: { CLI_SUBAGENTS_LAUNCH: 'wrapper' } })).wrappers[0].launch, 'wrapper');
+  assert.doesNotMatch(precheckWithShell(t, { rc, env: { CLI_SUBAGENTS_LAUNCH: 'wrapper' }, args: ['codex'] }).stdout, /ASK THE USER/);
+
+  // Direct launches skip wrappers whatever the shell says, so the shell is not started at all.
+  const started = Date.now();
+  const direct = reportOf(precheckWithShell(t, { rc: `${rc}\nsleep 60`, env: { CLI_SUBAGENTS_LAUNCH: 'direct' } }));
+  assert.ok(Date.now() - started < PROMPT_ANSWER_MS, `precheck started the shell anyway: ${Date.now() - started} ms`);
+  assert.deepEqual(direct.wrapper_check, { shell: 'bash', result: 'skipped' });
+  assert.deepEqual(direct.wrappers, []);
+  assert.doesNotMatch(precheckWithShell(t, { rc, env: { CLI_SUBAGENTS_LAUNCH: 'direct' }, args: ['codex'] }).stdout,
+    /WRAPPED|NOT CHECKED|ASK THE USER/);
 
   const bad = precheckWithShell(t, { rc, env: { CLI_SUBAGENTS_LAUNCH: 'sometimes' } });
   assert.equal(bad.status, EXIT.usage);
@@ -507,7 +558,7 @@ test('precheck.sh finds a wrapper in zsh too, function or alias', { skip: option
   }
 });
 
-test('precheck.sh says when it could not ask the user\'s shell, and never hangs on it', options, (t) => {
+test('precheck.sh says when it could not ask the user\'s shell, and never hangs on it', options, async (t) => {
   const other = reportOf(precheckWithShell(t, { shell: '/bin/sh' }));
   assert.deepEqual(other.wrapper_check, { shell: 'sh', result: 'unsupported' });
   const otherText = precheckWithShell(t, { shell: '/bin/sh', env: { CLI_SUBAGENTS_LAUNCH: 'wrapper' }, args: ['codex'] }).stdout;
@@ -517,10 +568,12 @@ test('precheck.sh says when it could not ask the user\'s shell, and never hangs 
 
   assert.deepEqual(reportOf(precheckWithShell(t, { rc: 'exit 0' })).wrapper_check, { shell: 'bash', result: 'no answer' });
 
+  const hang = 'echo $$ >> "$HOME/pids"; exec sleep 60';
   const started = Date.now();
-  const hung = reportOf(precheckWithShell(t, { rc: 'sleep 60' }));
+  const hung = precheckWithShell(t, { rc: hang, files: { '.bash_profile': hang } });
   assert.ok(Date.now() - started < PROBE_LIMIT_MS, `precheck waited ${Date.now() - started} ms on a hung shell`);
-  assert.deepEqual(hung.wrapper_check, { shell: 'bash', result: 'timed out' });
+  assert.deepEqual(reportOf(hung).wrapper_check, { shell: 'bash', result: 'timed out' });
+  assert.deepEqual(await survivors(t, hung.home), []);
 });
 
 test('the skill asks how to launch a wrapped CLI, and every launch says which way it goes', () => {
@@ -535,6 +588,9 @@ test('the skill asks how to launch a wrapped CLI, and every launch says which wa
   assert.match(skill, /CLI_SUBAGENTS_LAUNCH=direct/);
   assert.match(skill, /A `NOT CHECKED` line/);
   assert.match(skill, /OpenRouter mode launches through `ori`/);
+  assert.match(skill, /`CLI_SUBAGENTS_LAUNCH=direct` also skips the check/);
+  assert.match(skill, /that pre-flight did not report, treat it as `WRAPPED`/);
+  assert.match(invocation, /only once the user says the wrapped run has stopped/);
   assert.match(invocation, /^.*```bash[^`]*\bcommand codex exec \\/);
   assert.match(invocation, /cd "\$WT" && command codex exec --color never resume/);
   assert.match(invocation, /"\$SHELL" -lic 'codex "\$@"' codex exec/);

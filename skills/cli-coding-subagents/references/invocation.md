@@ -174,7 +174,10 @@ hands every argument over untouched, quotes and all. The wrapper decides where
 the worker runs, so the log can stay empty and the exit code can be the
 wrapper's own. Follow the worker through its status file and its commits, as
 the next section shows, not through the log. If its status file has not appeared
-within two minutes, tell the user what you see and offer the direct launch.
+within two minutes, tell the user what you see. Offer the direct launch, and
+start it, only once the user says the wrapped run has stopped (for codex,
+`pgrep -fl -- "-C $WT"` shows one still running): two workers in one worktree
+undo each other's work.
 A wrapper can also swallow the final report: copilot prints it, and a wrapper
 that sends the output elsewhere leaves `$LOG` empty. Read it from the status
 file then, whose last version carries the same `STATUS`, `CHANGED`, `TESTS`,

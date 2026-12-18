@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -220,6 +221,55 @@ test('worktrees claiming at the same moment all get different blocks', async (t)
   const ports = (await Promise.all(worktrees.map((worktree) => claim(worktree, { range })))).map(claimedPort);
 
   assert.equal(new Set(ports).size, ports.length, `a block was shared: ${ports.join(', ')}`);
+});
+
+// Before runs for one worktree were serialised, each run's port probe could catch another's test
+// listener, call the block busy and delete the claim the other run had already printed.
+// The race needs a sub-millisecond overlap, so several trials of several runs each.
+const SAME_WORKTREE_TRIALS = [
+  { range: '27500-27599', runs: 6 },
+  { range: '27500-27599', runs: 6 },
+  { range: '27600-27609', runs: 6 },
+  { range: '27600-27609', runs: 6 },
+];
+
+test('runs for one worktree at the same moment all print one block, and it stays claimed', async (t) => {
+  for (const { range, runs } of SAME_WORKTREE_TRIALS) {
+    const { worktrees: [worktree, other] } = makeRepository(t, 2);
+
+    const ports = (await Promise.all(Array.from({ length: runs }, () => claim(worktree, { range })))).map(claimedPort);
+    const [port] = ports;
+
+    assert.deepEqual(ports, Array(runs).fill(port), `one worktree got several blocks in ${range}`);
+    assert.equal(claimedPort(await claim(worktree, { range })), port);
+    assert.equal((await claim(other, { range: `${port}-${port + BLOCK_SIZE - 1}` })).status, 1,
+      `block ${port} was printed but is no longer claimed`);
+  }
+});
+
+// Where a run for this worktree keeps its lock while it claims.
+const lockPath = (worktree) => {
+  const claims = join(git(worktree, 'rev-parse', '--path-format=absolute', '--git-common-dir'), 'worktree-ports');
+  const owner = createHash('sha256').update(realpathSync.native(worktree)).digest('hex').slice(0, 16);
+  mkdirSync(claims, { recursive: true });
+  return join(claims, `${owner}.lock`);
+};
+
+test('a lock left by a run that died does not block the worktree', async (t) => {
+  const { worktrees: [deadRun, crashedEarly] } = makeRepository(t, 2);
+  const exited = spawnSync(process.execPath, ['-e', '']);
+  writeFileSync(lockPath(deadRun), `${exited.pid}\n`);
+  const empty = lockPath(crashedEarly);
+  writeFileSync(empty, '');
+  const longAgo = new Date(Date.now() - 60_000);
+  utimesSync(empty, longAgo, longAgo);
+
+  const ports = [
+    claimedPort(await claim(deadRun, { range: '27700-27799' })),
+    claimedPort(await claim(crashedEarly, { range: '27700-27799' })),
+  ];
+
+  assert.notEqual(ports[0], ports[1]);
 });
 
 test('a worktree path argument claims for that worktree from any folder', async (t) => {

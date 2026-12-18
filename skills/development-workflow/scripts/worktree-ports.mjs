@@ -20,7 +20,9 @@
  */
 import { spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync,
+} from 'node:fs';
 import { connect, createServer } from 'node:net';
 import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -35,6 +37,9 @@ const CLAIM_NAME = new RegExp(`^(\\d+)-[0-9a-f]{${OWNER_ID_LENGTH}}$`);
 const CONTENDED_ATTEMPTS = 5;
 const MAX_BACKOFF_MS = 25;
 const PROBE_TIMEOUT_MS = 1000;
+const LOCK_POLL_MS = 20;
+const LOCK_WAIT_MS = 30000;
+const UNWRITTEN_LOCK_MS = 5000;
 const EXIT = Object.freeze({ FAILED: 1, NOT_A_REPOSITORY: 4, USAGE: 64 });
 
 const USAGE = `Usage: node worktree-ports.mjs [worktree-path]
@@ -204,7 +209,6 @@ const candidateOrder = (bases, root) => {
 };
 
 const claimBlock = async ({ root, folder }, range) => {
-  mkdirSync(folder, { recursive: true });
   const own = readClaims(folder).filter((claim) => claim.owner === root);
   const kept = own.find((claim) => range.bases.includes(claim.base));
   if (kept) return kept.base;
@@ -216,6 +220,64 @@ const claimBlock = async ({ root, folder }, range) => {
     + ' hold them or other programs use them. Set WORKTREE_PORT_RANGE to a wider range.');
 };
 
+const isRunning = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === 'EPERM'; // running, as another user
+  }
+};
+
+// Left by a run that died while holding it. A lock with no pid yet is one being
+// written, unless it has stayed that way too long to be anything but a crash.
+const isAbandonedLock = (lock) => {
+  try {
+    const pid = Number.parseInt(readFileSync(lock, 'utf8'), 10);
+    if (pid > 0) return !isRunning(pid);
+    return Date.now() - statSync(lock).mtimeMs > UNWRITTEN_LOCK_MS;
+  } catch (error) {
+    if (error.code === 'ENOENT') return false; // released while we looked
+    throw error;
+  }
+};
+
+const tryLock = (lock) => {
+  try {
+    writeFileSync(lock, `${process.pid}\n`, { flag: 'wx' });
+    return true;
+  } catch (error) {
+    if (error.code === 'EEXIST') return false;
+    throw error;
+  }
+};
+
+/**
+ * Runs for one worktree take turns; other worktrees never wait on it. Two runs
+ * at once would probe the same ports together, each could take the other's
+ * test listener for a busy port, and drop the claim the other had printed. A
+ * run that waited finds the claim the first one made and prints it.
+ */
+const withWorktreeLock = async ({ root, folder }, action) => {
+  mkdirSync(folder, { recursive: true });
+  const lock = join(folder, `${ownerId(root).slice(0, OWNER_ID_LENGTH)}.lock`);
+  const deadline = Date.now() + LOCK_WAIT_MS;
+  while (!tryLock(lock)) {
+    if (isAbandonedLock(lock)) {
+      rmSync(lock, { force: true });
+    } else if (Date.now() > deadline) {
+      throw new ExitError(EXIT.FAILED, `another run for this worktree still holds ${lock}; if none is running, delete that file`);
+    } else {
+      await sleep(LOCK_POLL_MS);
+    }
+  }
+  try {
+    return await action();
+  } finally {
+    rmSync(lock, { force: true });
+  }
+};
+
 const main = async (args) => {
   const options = parseArguments(args);
   if (options.isHelp) {
@@ -223,7 +285,8 @@ const main = async (args) => {
     return;
   }
   const range = parseRange(process.env.WORKTREE_PORT_RANGE || DEFAULT_RANGE);
-  const base = await claimBlock(locate(options.start), range);
+  const location = locate(options.start);
+  const base = await withWorktreeLock(location, () => claimBlock(location, range));
   process.stdout.write(`WORKTREE_PORT=${base}\nWORKTREE_PORT_COUNT=${BLOCK_SIZE}\n`);
 };
 

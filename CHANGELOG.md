@@ -8,8 +8,9 @@
   those ports only, and gives each worker it dispatches a block of its own.
   Agents in parallel worktrees of one repository no longer collide on default
   ports, and no test passes against another worktree's server. A worktree keeps
-  its block across runs, a removed worktree frees its block, and every port is
-  checked free before it is handed out. Claims are lock-free files in the
+  its block across runs, runs for one worktree take turns so they all print the
+  same block, a removed worktree frees its block, and every port is checked free
+  before it is handed out. Claims are lock-free files in the
   repository's git folder, so no working tree shows them. The idea follows
   Conductor's per-workspace port range, worktrunk's `hash_port` and wtdev; none
   of them is a dependency.

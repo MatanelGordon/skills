@@ -62,8 +62,9 @@ git worktree add -b mutation/<topic> <temporary-path> <frozen-commit>
 ```
 
 If the suite starts or reaches a server, claim the worktree's ports first with
-`development-workflow`'s `worktree-ports.mjs`, so mutants never run against
-another worktree's server.
+`development-workflow`'s `worktree-ports.mjs` (in that skill's `scripts/`), so
+mutants never run against another worktree's server. Without that skill, say
+the run's ports were not isolated.
 
 Install/configure tools only in the disposable worktree. Read
 [adapter-contract.md](references/adapter-contract.md), then one language adapter.

@@ -145,9 +145,12 @@ echo "$WT"
 ```
 
 If the worker's task starts a server or tests against one, give its worktree
-its own ports so it never meets another agent's server: run
-`node <development-workflow's folder>/scripts/worktree-ports.mjs "$WT"` once the
-worktree exists, and fill the prompt's Ports section from its output.
+its own ports so it never meets another agent's server. Once the worktree
+exists, run `node <skills folder>/development-workflow/scripts/worktree-ports.mjs`
+with the absolute path `wt.sh new` printed (a variable from an earlier shell
+may be empty), and fill the prompt's Ports section from its output. The
+script ships with `development-workflow`, beside this skill; without it, tell
+the user the workers' ports are not isolated.
 
 If `wt.sh new` exits 4, the project is not a git repository: no worktree and
 no `git init` unless the user agrees. The worker runs in the project directory

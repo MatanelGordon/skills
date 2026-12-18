@@ -68,12 +68,13 @@ project in the worktree beside yours, on the same default ports. Then one
 server fails to start, or your test passes against the other worktree's
 server, on code that is not yours.
 
-You are in a linked worktree when `git rev-parse --git-dir` and
-`git rev-parse --git-common-dir` print different paths. That includes the
-worktrees your stages create: a worker's, and the scratch worktrees of test
-hardening and mutation testing. There, claim a block of ports before anything
-in the worktree listens on a port: a dev server, an API, a database, a test
-web server, a debugger.
+You are in a linked worktree when
+`git rev-parse --path-format=absolute --git-dir --git-common-dir` prints two
+different paths. That includes the worktrees your stages create: a worker's,
+and the scratch worktrees of test hardening and mutation testing. There, claim
+a block of ports before anything in the worktree listens on a port: a dev
+server, an API, a database, a test web server, a debugger. Tests that start no
+server and reach none need no ports: skip the claim.
 
 ```bash
 node <this skill's folder>/scripts/worktree-ports.mjs   # run inside the worktree
@@ -94,9 +95,10 @@ the repository, every port free when claimed.
    that step while nothing else does, or, when it is in scope, make the port
    configurable and keep the old value as its default.
 4. To hand work to workers in their own worktrees, create each worktree first,
-   then run the script with each worker's worktree path as its argument, and
-   put that block in the worker's prompt (the Ports section of
-   `cli-coding-subagents`' prompt template).
+   then run the script with each worker's worktree path as its argument (the
+   absolute path, not a shell variable set in an earlier command), and put that
+   block in the worker's prompt (the Ports section of `cli-coding-subagents`'
+   prompt template).
 
 On exit 1, read the message. "No free block" means widen the range with
 `WORKTREE_PORT_RANGE=LOW-HIGH` (default `20000-29999`); then set the same range

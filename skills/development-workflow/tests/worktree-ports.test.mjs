@@ -309,6 +309,15 @@ test('a claim a killed run left unprobed is probed again before it is printed', 
   assert.equal(claimedPort(await claim(free, { range: '32520-32539' })), 32520);
 });
 
+test('a half-done claim a killed run left is dropped when another worktree holds the block', async (t) => {
+  const { worktrees: [killed, holder] } = makeRepository(t, 2);
+  assert.equal(claimedPort(await claim(holder, { range: '32540-32549' })), 32540);
+  writeFileSync(claimPath(killed, 32540), `${realpathSync.native(killed)}\nprobing\n`);
+
+  assert.equal(claimedPort(await claim(killed, { range: '32540-32559' })), 32550);
+  assert.equal(claimedPort(await claim(holder, { range: '32540-32549' })), 32540);
+});
+
 test('a run that finds no free block leaves the worktree the block it held', async (t) => {
   const { worktrees: [holder, worktree, other] } = makeRepository(t, 3);
   assert.equal(claimedPort(await claim(holder, { range: '32200-32209' })), 32200);
@@ -441,6 +450,30 @@ test('a git error other than "not a repository" exits 1 with git\'s reason, not 
   assert.match(result.stderr, /dubious ownership/);
 });
 
+test('a caller\'s GIT_DIR and GIT_WORK_TREE cannot make another worktree\'s claim look stale', async (t) => {
+  const { worktrees: [caller, holder] } = makeRepository(t, 2);
+  const range = '32420-32429';
+  assert.equal(claimedPort(await claim(holder, { range })), 32420);
+  const env = {
+    ...scriptEnv(range),
+    GIT_DIR: git(caller, 'rev-parse', '--path-format=absolute', '--git-dir'),
+    GIT_WORK_TREE: caller,
+  };
+
+  const result = await claim(caller, { env });
+
+  assert.equal(result.status, 1, `the caller took the held block: ${result.stdout}`);
+  assert.equal(claimedPort(await claim(holder, { range })), 32420);
+});
+
+test('outside a repository it exits 4 whatever language git speaks', async (t) => {
+  const env = { ...scriptEnv(), LC_ALL: 'de_DE.UTF-8', LANG: 'de_DE.UTF-8', LANGUAGE: 'de' };
+
+  const result = await claim(scratch(t), { env });
+
+  assert.equal(result.status, 4, result.stderr);
+});
+
 test('a bare repository has no work tree, so it exits 4', async (t) => {
   const bare = join(scratch(t), 'bare.git');
   git(dirname(bare), 'init', '-q', '--bare', bare);
@@ -449,6 +482,28 @@ test('a bare repository has no work tree, so it exits 4', async (t) => {
 
   assert.equal(result.status, 4);
   assert.equal(result.stdout, '');
+});
+
+for (const { label, value } of [{ label: 'an empty', value: '' }, { label: 'a blank', value: '  ' }]) {
+  test(`${label} worktree path, an unset shell variable, is a usage error and never "here"`, async (t) => {
+    const { worktrees: [worktree] } = makeRepository(t, 1);
+
+    const result = await claim(worktree, { range: '32440-32449', args: [value] });
+
+    assert.equal(result.status, 64);
+    assert.equal(result.stdout, '');
+    assert.match(result.stderr, /worktree path is empty/);
+  });
+}
+
+test('a worktree path that is a file is a usage error', async (t) => {
+  const file = join(scratch(t), 'not-a-folder');
+  writeFileSync(file, '');
+
+  const result = await claim(dirname(file), { args: [file] });
+
+  assert.equal(result.status, 64);
+  assert.match(result.stderr, /no such folder/);
 });
 
 test('a worktree path that does not exist is a usage error, not "no worktree"', async (t) => {
@@ -518,7 +573,8 @@ test('development-workflow has a worktree claim its ports before anything listen
   assert.match(skill, /each worker's worktree path/i);
   assert.match(skill, /\| Start a server on its default port in a worktree \|/);
   assert.match(skill, /requires: Node >= 18 and git for the worktree port claim/);
-  assert.match(skill, /git rev-parse --git-dir[\s\S]*git rev-parse --git-common-dir/);
+  assert.match(skill, /git rev-parse --path-format=absolute --git-dir --git-common-dir/);
+  assert.match(skill, /need no ports: skip the claim/);
   assert.match(skill, /create each worktree first/i);
   assert.match(skill, /On exit 1, read the message/);
   assert.match(skill, /Exit 64/);
@@ -529,9 +585,9 @@ test('worker prompts and scratch worktrees in the sibling skills claim ports too
   const template = read('skills/cli-coding-subagents/references/prompt-template.md');
   const dispatch = read('skills/cli-coding-subagents/SKILL.md');
 
-  assert.match(template, /## Ports .*worktree-ports\.mjs "\$WT"/);
+  assert.match(template, /## Ports .*worktree-ports\.mjs <absolute worktree path>/);
   assert.match(template, /Never use a default port/);
-  assert.match(dispatch, /worktree-ports\.mjs "\$WT"` once the worktree exists/);
+  assert.match(dispatch, /development-workflow\/scripts\/worktree-ports\.mjs` with the absolute path `wt\.sh new` printed/);
   assert.match(read('skills/test-hardening/SKILL.md'), /scratch worktree[^.]*claim its ports first/);
   assert.match(read('skills/mutation-testing/SKILL.md'), /claim the worktree's ports first/);
 });

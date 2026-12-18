@@ -49,6 +49,20 @@ const ABANDONED_LOCK_MS = 60000;
 const RELEASE_SIGNALS = Object.freeze(['SIGINT', 'SIGTERM']);
 const WINDOWS_BUSY_CODES = new Set(['EPERM', 'EACCES', 'EBUSY']);
 const EXIT = Object.freeze({ FAILED: 1, NOT_A_WORK_TREE: 4, USAGE: 64 });
+// What `git rev-parse --local-env-vars` lists: set by a hook or a caller, they would aim every
+// git call at the caller's repository and make other worktrees' live claims look stale.
+const LOCAL_GIT_VARIABLES = new Set([
+  'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_CONFIG', 'GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_COUNT',
+  'GIT_OBJECT_DIRECTORY', 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_IMPLICIT_WORK_TREE', 'GIT_GRAFT_FILE',
+  'GIT_INDEX_FILE', 'GIT_NO_REPLACE_OBJECTS', 'GIT_REPLACE_REF_BASE', 'GIT_PREFIX', 'GIT_SHALLOW_FILE',
+  'GIT_COMMON_DIR',
+]);
+// LC_ALL=C keeps git's messages in English, which is how "not a git repository" is recognised.
+const GIT_ENV = Object.freeze({
+  ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !LOCAL_GIT_VARIABLES.has(name.toUpperCase()))),
+  LC_ALL: 'C',
+});
+const BUSY = Symbol('busy');
 
 const USAGE = `Usage: node worktree-ports.mjs [worktree-path]
 
@@ -75,8 +89,13 @@ const parseArguments = (args) => {
   if (args.length > 1 || args.some((arg) => arg.startsWith('-'))) {
     throw new ExitError(EXIT.USAGE, `expected at most one worktree path\n${USAGE}`);
   }
+  // An empty argument is a shell variable that was never set, such as "$WT" from an earlier
+  // shell. Read as "here", it would hand a worker the caller's own block.
+  if (args.length === 1 && args[0].trim() === '') {
+    throw new ExitError(EXIT.USAGE, `the worktree path is empty (an unset shell variable?): pass the worktree's absolute path\n${USAGE}`);
+  }
   const start = resolve(args[0] ?? process.cwd());
-  if (!existsSync(start)) throw new ExitError(EXIT.USAGE, `no such folder: ${start}`);
+  if (!existsSync(start) || !statSync(start).isDirectory()) throw new ExitError(EXIT.USAGE, `no such folder: ${start}`);
   return { isHelp: false, start };
 };
 
@@ -95,7 +114,7 @@ const parseRange = (text) => {
 };
 
 const git = (cwd, args) => {
-  const result = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8' });
+  const result = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8', env: GIT_ENV });
   if (result.error) throw new ExitError(EXIT.FAILED, `cannot run git: ${result.error.message}`);
   return result;
 };
@@ -149,15 +168,20 @@ const readText = (path) => {
   try {
     return readFileSync(path, 'utf8');
   } catch (error) {
-    if (isGone(error)) return null;
+    if (error.code === 'ENOENT') return null;
+    if (isWindowsBusy(error)) return BUSY;
     throw error;
   }
 };
 
-/** A claim file `<first port>-<owner id>` holds the owner's path, then `probing` or `held`. */
+/**
+ * A claim file `<first port>-<owner id>` holds the owner's path, then `probing` or `held`.
+ * One that is there but cannot be read yet has no known owner, so it counts as a live rival.
+ */
 const readClaim = (folder, name) => {
   const match = CLAIM_NAME.exec(name);
   const text = match ? readText(join(folder, name)) : null;
+  if (text === BUSY) return [{ name, base: Number(match[1]), owner: null, isHeld: false }];
   if (!text) return [];
   const [owner, state] = text.split('\n');
   return owner ? [{ name, base: Number(match[1]), owner, isHeld: state === HELD }] : [];
@@ -179,7 +203,7 @@ const writeClaim = (folder, base, root, state) => {
 /** Other worktrees' live claims on a block. Claims whose worktree is gone are removed. */
 const rivalClaims = ({ root, common, folder }, base) => {
   const others = readClaims(folder).filter((claim) => claim.base === base && claim.owner !== root);
-  const liveness = others.map((claim) => ({ claim, isLive: isLiveOwner(claim.owner, common) }));
+  const liveness = others.map((claim) => ({ claim, isLive: claim.owner === null || isLiveOwner(claim.owner, common) }));
   liveness.filter(({ isLive }) => !isLive).forEach(({ claim }) => removeClaim(folder, claim.name));
   return liveness.filter(({ isLive }) => isLive).map(({ claim }) => claim);
 };
@@ -246,12 +270,14 @@ const candidateOrder = (bases, root) => {
 
 /**
  * The worktree's own block in this range. A `probing` claim was left by a run
- * that died before it finished probing, so it is probed again before it counts.
+ * that died part-way, so it counts only as tryBlock would have let it: no live
+ * rival on the block, and every port probed free.
  */
-const keptBlock = async ({ root, folder }, ownInRange) => {
+const keptBlock = async (location, ownInRange) => {
+  const { root, folder } = location;
   for (const claim of ownInRange) {
     if (claim.isHeld) return claim.base;
-    if (await isBlockFree(claim.base)) {
+    if (rivalClaims(location, claim.base).length === 0 && await isBlockFree(claim.base)) {
       writeClaim(folder, claim.base, root, HELD);
       return claim.base;
     }
@@ -327,9 +353,10 @@ const breakLock = (lock) => {
   rmSync(moved, { force: true });
 };
 
-const tryLock = (lock) => {
+// The lock holds this run's pid and a token of its own.
+const tryLock = (lock, token) => {
   try {
-    writeFileSync(lock, `${process.pid}\n`, { flag: 'wx' });
+    writeFileSync(lock, `${process.pid}\n${token}\n`, { flag: 'wx' });
     return true;
   } catch (error) {
     if (error.code === 'EEXIST' || isWindowsBusy(error)) return false;
@@ -337,9 +364,19 @@ const tryLock = (lock) => {
   }
 };
 
-const releaseOnSignals = (lock) => RELEASE_SIGNALS.map((signal) => {
+// Removes the lock only while it is still this run's: a run suspended past the age limit
+// may find its lock broken and taken by another run, which it must not remove.
+const releaseLock = (lock, token) => {
+  try {
+    if (readFileSync(lock, 'utf8').split('\n')[1] === token) rmSync(lock, { force: true });
+  } catch (error) {
+    if (!isGone(error)) throw error;
+  }
+};
+
+const releaseOnSignals = (lock, token) => RELEASE_SIGNALS.map((signal) => {
   const release = () => {
-    rmSync(lock, { force: true });
+    releaseLock(lock, token);
     process.exit(128 + constants.signals[signal]);
   };
   process.once(signal, release);
@@ -355,8 +392,9 @@ const releaseOnSignals = (lock) => RELEASE_SIGNALS.map((signal) => {
 const withWorktreeLock = async ({ root, folder }, action) => {
   mkdirSync(folder, { recursive: true });
   const lock = join(folder, `${ownerId(root).slice(0, OWNER_ID_LENGTH)}.lock`);
+  const token = randomBytes(8).toString('hex');
   const deadline = Date.now() + LOCK_WAIT_MS;
-  while (!tryLock(lock)) {
+  while (!tryLock(lock, token)) {
     if (isAbandonedLock(lock)) {
       breakLock(lock);
     } else if (Date.now() > deadline) {
@@ -365,12 +403,12 @@ const withWorktreeLock = async ({ root, folder }, action) => {
       await sleep(LOCK_POLL_MS);
     }
   }
-  const unsubscribe = releaseOnSignals(lock);
+  const unsubscribe = releaseOnSignals(lock, token);
   try {
     return await action();
   } finally {
     unsubscribe.forEach((remove) => remove());
-    rmSync(lock, { force: true });
+    releaseLock(lock, token);
   }
 };
 

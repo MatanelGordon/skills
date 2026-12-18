@@ -16,7 +16,7 @@ LOG="$RUN_DIR/logs/$SLUG.log"
 OUT="$RUN_DIR/logs/$SLUG.out.md"
 mkdir -p "${RUN_DIR:?run directory not set}/logs"
 
-codex exec \
+command codex exec \
   -m gpt-5.6-sol \
   -c model_reasoning_effort="high" \
   --dangerously-bypass-approvals-and-sandbox \
@@ -29,7 +29,8 @@ echo "exit=$?"
 
 Swap `high` for `xhigh` on the hardest tasks. Keep `< /dev/null`: codex reads
 the prompt from stdin when stdin is a pipe, and a dispatch without it can hang
-waiting.
+waiting. `command` runs the codex CLI itself even where the user's shell wraps
+the name; see [Wrapped CLIs](#wrapped-clis).
 
 ### Long runs get killed
 
@@ -108,7 +109,7 @@ echo "$SID" > "$RUN_DIR/logs/$SLUG.sid"
 echo "exit=$?"
 ```
 
-If `copilot` already uses Node 24 from its default `PATH`, plain `copilot ...`
+If `copilot` already uses Node 24 from its default `PATH`, plain `command copilot ...`
 is fine. The explicit launcher matters only when an override would otherwise be
 needed.
 
@@ -143,6 +144,35 @@ assuming headroom.
 **Login:** `~/.copilot/config.json` records `loggedInUsers`. A credential can
 also come from `COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, or `GITHUB_TOKEN`, though an
 ambient token may lack Copilot access. Fix login with `copilot login`.
+
+## Wrapped CLIs
+
+Pre-flight prints `WRAPPED` when the user's shell turns `codex` or `copilot`
+into an alias or a function. The blocks above launch the CLI itself: `command`
+skips the wrapper, and copilot's explicit Node launcher never meets it. Launch
+through the wrapper only when the user chose that, or set
+`CLI_SUBAGENTS_LAUNCH=wrapper`: hand the same arguments to the user's
+interactive shell, which loads the wrapper.
+
+```bash
+# The codex dispatch above, through the wrapper: same variables, same flags.
+"$SHELL" -ic 'codex "$@"' codex exec \
+  -m gpt-5.6-sol \
+  -c model_reasoning_effort="high" \
+  --dangerously-bypass-approvals-and-sandbox \
+  -C "$WT" \
+  --color never \
+  -o "$OUT" \
+  "$(cat "$PROMPT_FILE")" < /dev/null > "$LOG" 2>&1
+```
+
+For copilot, put `copilot` in both places `codex` appears before `exec`, drop
+`exec`, and pass the copilot flags; the wrapper picks its own Node. `"$@"`
+hands every argument over untouched, quotes and all. The wrapper decides where
+the worker runs, so the log can stay empty and the exit code can be the
+wrapper's own. Follow the worker through its status file and its commits, as
+the next section shows, not through the log. If its status file has not appeared
+within two minutes, tell the user what you see and offer the direct launch.
 
 ## Watching a running worker
 
@@ -197,7 +227,7 @@ LOG="$RUN_DIR/logs/$SLUG.log"
 OUT="$RUN_DIR/logs/$SLUG.followup-1.out.md"   # a new file per follow-up keeps the first report
 ANSWER="Yes - use the existing Result type, do not add a new one."   # example answer
 SID=$(python3 "$SK/scripts/codex-session.py" "$WT") || exit 1   # matches the worktree path
-cd "$WT" && codex exec --color never resume "$SID" \
+cd "$WT" && command codex exec --color never resume "$SID" \
   -m gpt-5.6-sol -c model_reasoning_effort="high" \
   --dangerously-bypass-approvals-and-sandbox -o "$OUT" \
   "$ANSWER" < /dev/null >> "$LOG" 2>&1

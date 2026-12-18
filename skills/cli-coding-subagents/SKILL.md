@@ -114,6 +114,22 @@ plain sentence and wait. A general instruction given before the pre-flight ran
 is session-scoped. After a yes, dispatch freely for the rest of this session,
 but ask again in a new one.
 
+A `WRAPPED` line means the user's shell turns `codex` or `copilot` into an
+alias or a function (a terminal multiplexer, a logger, another binary) instead
+of running the CLI itself. Ask once, in a plain sentence, before the first
+dispatch: "`codex` is a zsh function on this machine, not the CLI itself.
+Should workers launch through it, or run the CLI directly?" The answer holds
+for the session. `CLI_SUBAGENTS_LAUNCH=direct` or `CLI_SUBAGENTS_LAUNCH=wrapper`
+in the user's environment answers for good, and pre-flight then prints that
+answer instead of asking. Directly, which is also how every launch goes when
+there is no wrapper: `command codex …` and `command copilot …`, as the
+dispatch blocks show, which skip aliases and functions even where your own
+shell loaded them. Through the wrapper: the form in
+[references/invocation.md](references/invocation.md#wrapped-clis). A
+`NOT CHECKED` line means pre-flight could not ask the user's shell (not bash
+or zsh, or no answer in time): run `type codex copilot` in your own shell and
+treat an alias or a function there the same way.
+
 ### 2. Pick the worker
 
 | Work | Tool |

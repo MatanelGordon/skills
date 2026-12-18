@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.26.0 — 2026-12-18
+
+- `cli-coding-subagents`' pre-flight now asks the user's own shell (bash or
+  zsh, run interactively, cut off after 8 seconds) whether `codex` or `copilot`
+  is an alias or a function rather than the CLI itself, such as a wrapper that
+  runs agents in a terminal multiplexer. Each one prints a `WRAPPED` line, and
+  the agent asks once whether workers launch through the wrapper or straight
+  to the CLI; `CLI_SUBAGENTS_LAUNCH=direct` or `=wrapper` answers for good.
+  Every dispatch line now starts with `command codex`, so a wrapper loaded into
+  the agent's own shell never catches a worker by accident, and
+  `references/invocation.md` shows the launch through the wrapper. `--json`
+  lists wrappers under `wrappers` and `wrapper_check`; the exit code is
+  unchanged.
+
 ## 1.25.0 — 2026-12-18
 
 - Added worktree port claims to `development-workflow`. In a linked git

@@ -421,6 +421,100 @@ test('precheck.sh asks before copilot bills paid overage, and stops when overage
   assert.equal(check().status, 20, 'an unreadable quota must ask, not assume headroom');
 });
 
+// The user's own shell, with an rc file of our own, and a codex CLI that is logged in. Wrappers
+// live in interactive shell config, so precheck has to ask that shell, not its own.
+const BASH = run('sh', ['-c', 'command -v bash']).stdout.trim();
+const ZSH = run('sh', ['-c', 'command -v zsh']).stdout.trim();
+const PROBE_LIMIT_MS = 15000;
+
+const precheckWithShell = (t, { shell = BASH, rc = '', env = {}, args = ['codex', '--json'] } = {}) => {
+  const root = scratch(t);
+  writeFileSync(join(root, '.bashrc'), `${rc}\n`);
+  writeFileSync(join(root, '.zshrc'), `${rc}\n`);
+  const path = fakeBin(root, { codex: 'echo "Logged in using ChatGPT"' });
+  const { CLI_SUBAGENTS_LAUNCH: _inherited, ...base } = process.env;
+  return spawnSync('bash', [join(SCRIPTS, 'precheck.sh'), ...args], {
+    encoding: 'utf8',
+    env: { ...base, HOME: root, ZDOTDIR: root, PATH: path, SHELL: shell, ...env },
+  });
+};
+
+test('precheck.sh reports a codex the user\'s shell wraps in a function or an alias, and asks', options, (t) => {
+  for (const [rc, kind] of [['codex() { command codex "$@"; }', 'function'], ["alias codex='codex --verbose'", 'alias']]) {
+    const result = precheckWithShell(t, { rc });
+    assert.equal(result.status, EXIT.ok, result.stderr);
+    const report = JSON.parse(result.stdout);
+    assert.deepEqual(report.wrappers, [{ tool: 'codex', kind, shell: 'bash', launch: 'ask' }]);
+    assert.deepEqual(report.wrapper_check, { shell: 'bash', result: 'checked' });
+  }
+
+  const text = precheckWithShell(t, { rc: 'codex() { :; }', args: ['codex'] });
+  assert.match(text.stdout, /codex\s+WRAPPED\s+a bash function, not the codex CLI itself/);
+  assert.match(text.stdout, /ASK THE USER/);
+  assert.match(text.stdout, /command codex/);
+});
+
+test('precheck.sh reports no wrapper when the user\'s shell runs the CLI itself', options, (t) => {
+  const result = precheckWithShell(t);
+  assert.equal(result.status, EXIT.ok, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout).wrappers, []);
+  assert.doesNotMatch(precheckWithShell(t, { args: ['codex'] }).stdout, /WRAPPED|ASK THE USER/);
+});
+
+test('CLI_SUBAGENTS_LAUNCH answers for good, and a value it does not know is refused', options, (t) => {
+  const rc = 'codex() { :; }';
+  for (const launch of ['direct', 'wrapper']) {
+    const result = precheckWithShell(t, { rc, env: { CLI_SUBAGENTS_LAUNCH: launch } });
+    assert.equal(result.status, EXIT.ok, result.stderr);
+    assert.equal(JSON.parse(result.stdout).wrappers[0].launch, launch);
+    assert.doesNotMatch(precheckWithShell(t, { rc, env: { CLI_SUBAGENTS_LAUNCH: launch }, args: ['codex'] }).stdout, /ASK THE USER/);
+  }
+
+  const bad = precheckWithShell(t, { rc, env: { CLI_SUBAGENTS_LAUNCH: 'sometimes' } });
+  assert.equal(bad.status, EXIT.usage);
+  assert.equal(bad.stdout, '');
+  assert.match(bad.stderr, /CLI_SUBAGENTS_LAUNCH/);
+});
+
+test('precheck.sh finds a wrapper in zsh too', { skip: options.skip || (!ZSH && 'zsh is not installed') }, (t) => {
+  const result = precheckWithShell(t, { shell: ZSH, rc: 'codex() { command codex "$@"; }' });
+  assert.equal(result.status, EXIT.ok, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout).wrappers, [{ tool: 'codex', kind: 'function', shell: 'zsh', launch: 'ask' }]);
+});
+
+test('the skill asks how to launch a wrapped CLI, and every launch says which way it goes', () => {
+  const flat = (path) => readFileSync(join(SKILL_DIR, path), 'utf8').replace(/\s+/g, ' ');
+  const skill = flat('SKILL.md');
+  const invocation = flat('references/invocation.md');
+  const template = flat('references/prompt-template.md');
+
+  assert.match(skill, /A `WRAPPED` line means/);
+  assert.match(skill, /Should workers launch through it, or run the CLI directly\?/);
+  assert.match(skill, /CLI_SUBAGENTS_LAUNCH=direct/);
+  assert.match(skill, /A `NOT CHECKED` line/);
+  assert.match(invocation, /^.*```bash[^`]*\bcommand codex exec \\/);
+  assert.match(invocation, /cd "\$WT" && command codex exec --color never resume/);
+  assert.match(invocation, /"\$SHELL" -ic 'codex "\$@"' codex exec/);
+  assert.match(invocation, /plain `command copilot \.\.\.`/);
+  assert.match(invocation, /## Wrapped CLIs/);
+  assert.match(template, /command codex exec \.\.\./);
+  assert.doesNotMatch(`${invocation} ${template}`, /(?<!command |"\$@"' )codex exec (\\|\.\.\.|--color never resume)/);
+});
+
+test('precheck.sh says when it could not ask the user\'s shell, and never hangs on it', options, (t) => {
+  const other = precheckWithShell(t, { shell: '/bin/sh' });
+  assert.equal(other.status, EXIT.ok, other.stderr);
+  assert.deepEqual(JSON.parse(other.stdout).wrapper_check, { shell: 'sh', result: 'unsupported' });
+  assert.match(precheckWithShell(t, { shell: '/bin/sh', args: ['codex'] }).stdout, /type codex/);
+
+  const started = Date.now();
+  const hung = precheckWithShell(t, { rc: 'sleep 60' });
+  assert.ok(Date.now() - started < PROBE_LIMIT_MS, `precheck waited ${Date.now() - started} ms on a hung shell`);
+  assert.equal(hung.status, EXIT.ok, hung.stderr);
+  assert.deepEqual(JSON.parse(hung.stdout).wrapper_check, { shell: 'bash', result: 'timed out' });
+});
+
+
 test('codex-session.py picks the newest session recorded for a worktree', options, (t) => {
   const home = scratch(t);
   const sessions = join(home, '.codex', 'sessions', '2026', '11', '23');

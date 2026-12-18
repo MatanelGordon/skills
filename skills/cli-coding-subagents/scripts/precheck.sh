@@ -17,6 +17,12 @@
 #   30  EXHAUSTED         — quota/overage fully spent; do NOT dispatch
 #   40  UNAVAILABLE       — binary missing, runtime too old, or python3 absent
 #
+# Wrappers: the user's own shell ($SHELL, bash or zsh) may wrap codex or copilot
+# in an alias or a function. Each one prints a WRAPPED line, and the agent asks
+# the user once whether workers launch through the wrapper or straight to the
+# CLI. CLI_SUBAGENTS_LAUNCH=direct or =wrapper answers for good. Wrappers never
+# change the exit code; --json lists them under "wrappers".
+#
 # This script never spends API tokens: codex usage is read from local session
 # files, copilot usage from the GitHub REST API.
 set -uo pipefail
@@ -31,6 +37,12 @@ for arg in "$@"; do
     *) echo "unknown arg: $arg" >&2; exit 64 ;;
   esac
 done
+
+LAUNCH_CHOICE="${CLI_SUBAGENTS_LAUNCH:-ask}"
+case "$LAUNCH_CHOICE" in
+  ask|direct|wrapper) ;;
+  *) echo "precheck: CLI_SUBAGENTS_LAUNCH must be direct or wrapper, not \"$LAUNCH_CHOICE\"" >&2; exit 64 ;;
+esac
 
 WORST=0
 REPORT_JSON=""   # newline-joined JSON objects (bash 3.2 safe — macOS ships 3.2)
@@ -367,11 +379,90 @@ print("20|PAID OVERAGE: entitlement spent, now billing overage %d/%s — %s|ASK 
 if [ "$TARGET" = "codex" ] || [ "$TARGET" = "all" ]; then check_codex; fi
 if [ "$TARGET" = "copilot" ] || [ "$TARGET" = "all" ]; then check_copilot; fi
 
+# ---------------------------------------------------------------- wrappers
+# Aliases and functions live in the interactive shell's config, which this
+# script never reads, so that shell is asked: in a session of its own, cut off
+# after WRAPPER_PROBE_SECONDS with everything it started, and with its noise
+# before a marker line ignored. Prints {"check": {...}, "wrappers": [...]}.
+WRAPPER_PROBE_SECONDS=8
+probe_wrappers() { # tools...
+  python3 - "${SHELL:-}" "$WRAPPER_PROBE_SECONDS" "$LAUNCH_CHOICE" "$@" <<'PY'
+import json, os, signal, subprocess, sys
+shell, seconds, launch, tools = sys.argv[1], float(sys.argv[2]), sys.argv[3], sys.argv[4:]
+name = os.path.basename(shell) if shell else "none"
+QUERIES = {"bash": 'type -t -- "$n" 2>/dev/null', "zsh": 'whence -w -- "$n" 2>/dev/null'}
+MARK = "__cli_subagents_wrappers__"
+
+def report(result, wrappers=()):
+    print(json.dumps({"check": {"shell": name, "result": result}, "wrappers": list(wrappers)}))
+    sys.exit(0)
+
+if name not in QUERIES or not os.access(shell, os.X_OK):
+    report("unsupported")
+script = 'printf "%s\\n" ' + MARK + '; for n in "$@"; do printf "%s " "$n"; ' + QUERIES[name] + ' || echo; done'
+try:
+    proc = subprocess.Popen([shell, "-ic", script, name, *tools], stdin=subprocess.DEVNULL,
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
+    out, _ = proc.communicate(timeout=seconds)
+except subprocess.TimeoutExpired:
+    os.killpg(proc.pid, signal.SIGKILL)
+    proc.communicate()
+    report("timed out")
+except OSError:
+    report("unsupported")
+text = out.decode("utf-8", "replace")
+if MARK not in text:
+    report("no answer")
+found = []
+for line in text.split(MARK, 1)[1].splitlines():
+    words = line.split()
+    if len(words) >= 2 and words[0] in tools and words[-1] in ("alias", "function"):
+        found.append({"tool": words[0], "kind": words[-1], "shell": name, "launch": launch})
+report("checked", found)
+PY
+}
+
+# The text form of the report: one WRAPPED line per wrapper, with what to do next.
+print_wrappers() { # report-json tools...
+  python3 - "$@" <<'PY'
+import json, sys
+report, tools = json.loads(sys.argv[1]), sys.argv[2:]
+def line(tool, status, detail, action):
+    print(f"{tool:<8} {status:<14} {detail}")
+    print(f"{'':<8} {'':<14} -> {action}")
+check = report["check"]
+if check["result"] != "checked":
+    reason = {"timed out": "did not answer in time", "no answer": "exited before answering"}.get(
+        check["result"], "is not bash or zsh")
+    line("shell", "NOT CHECKED", f"wrappers: {check['shell']} {reason}",
+         f"run `type {' '.join(tools)}` in your own shell; an alias or a function there is a wrapper to ask the user about")
+for wrapper in report["wrappers"]:
+    tool, launch = wrapper["tool"], wrapper["launch"]
+    through = f"\"$SHELL\" -ic '{tool} \"$@\"' {tool} ..."
+    action = {
+        "direct": f"launch it directly: command {tool} ... (CLI_SUBAGENTS_LAUNCH=direct)",
+        "wrapper": f"launch through the wrapper: {through} (CLI_SUBAGENTS_LAUNCH=wrapper)",
+    }.get(launch, f"ask the user once: through the wrapper ({through}) or directly (command {tool} ...)?"
+                  " CLI_SUBAGENTS_LAUNCH=wrapper or =direct answers for good")
+    line(tool, "WRAPPED", f"a {wrapper['shell']} {wrapper['kind']}, not the {tool} CLI itself", action)
+PY
+}
+
+WRAPPED_TOOLS="codex copilot"
+[ "$TARGET" = "all" ] || WRAPPED_TOOLS="$TARGET"
+# shellcheck disable=SC2086  # the tool names are words
+WRAPPER_JSON="$(probe_wrappers $WRAPPED_TOOLS)"
+[ -n "$WRAPPER_JSON" ] || WRAPPER_JSON='{"check": {"shell": "none", "result": "no answer"}, "wrappers": []}'
+# shellcheck disable=SC2086
+[ "$FORMAT" = "text" ] && print_wrappers "$WRAPPER_JSON" $WRAPPED_TOOLS
+
 if [ "$FORMAT" = "json" ]; then
   printf '%s' "$REPORT_JSON" | python3 -c '
 import json,sys
 rows=[json.loads(l) for l in sys.stdin if l.strip()]
-print(json.dumps({"worst_code":max([r["code"] for r in rows], default=0),"tools":rows}, indent=2))'
+wrappers=json.loads(sys.argv[1])
+print(json.dumps({"worst_code":max([r["code"] for r in rows], default=0),"tools":rows,
+                  "wrappers":wrappers["wrappers"],"wrapper_check":wrappers["check"]}, indent=2))' "$WRAPPER_JSON"
 else
   case "$WORST" in
     0)  echo "-> OK to dispatch." ;;
@@ -381,5 +472,8 @@ else
     40) echo "-> BLOCKED: tool unavailable." ;;
   esac
   [ "$TARGET" = "all" ] && echo "   (exit=$WORST is the WORST status; per-tool lines above are what matter)"
+  case "$WRAPPER_JSON" in
+    *'"launch": "ask"'*) echo "-> ASK THE USER how workers launch the WRAPPED tool above (through the wrapper, or directly) before dispatching." ;;
+  esac
 fi
 exit "$WORST"

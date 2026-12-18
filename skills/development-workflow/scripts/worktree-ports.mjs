@@ -46,6 +46,7 @@ const CONTENDED_ATTEMPTS = 5;
 const MAX_BACKOFF_MS = 25;
 const PROBE_TIMEOUT_MS = 1000;
 const LOCK_POLL_MS = 20;
+const BUSY_READ_WAIT_MS = 1000;
 const LOCK_WAIT_MS = 30000;
 const UNWRITTEN_LOCK_MS = 5000;
 const ABANDONED_LOCK_MS = 60000;
@@ -198,19 +199,28 @@ const isLiveOwner = (owner, common) => {
 
 const ownerId = (root) => createHash('sha256').update(root).digest('hex').slice(0, OWNER_ID_LENGTH);
 
+const newIncarnation = (path) => {
+  const token = randomBytes(8).toString('hex');
+  writeFileSync(path, `${token}\n`);
+  return token;
+};
+
 /**
  * A worktree removed and made again at the same path gets a new git folder, so a
  * token kept in it tells the two apart: a claim made under another token is the
  * old worktree's, and a server the old worktree left may still hold its block.
- * Called under the worktree's lock, so no other run writes the token.
+ * Called under the worktree's lock, so no other run writes the token. A token
+ * another program holds open (Windows) is waited for, never replaced: a new one
+ * would make the worktree's own server look like a stranger on its block.
  */
-const incarnationOf = (gitDir) => {
+const incarnationOf = async (gitDir) => {
   const path = join(gitDir, INCARNATION_FILE);
-  const saved = readText(path);
-  if (typeof saved === 'string' && saved.trim() !== '') return saved.trim();
-  const token = randomBytes(8).toString('hex');
-  writeFileSync(path, `${token}\n`);
-  return token;
+  const deadline = Date.now() + BUSY_READ_WAIT_MS;
+  for (let saved = readText(path); ; saved = readText(path)) {
+    if (saved !== BUSY) return saved && saved.trim() !== '' ? saved.trim() : newIncarnation(path);
+    if (Date.now() > deadline) throw new ExitError(EXIT.FAILED, `cannot read ${path}: another program keeps it open`);
+    await sleep(LOCK_POLL_MS);
+  }
 };
 
 const readText = (path) => {
@@ -353,7 +363,7 @@ const newBlock = async (location, range) => {
 // Older claims of this worktree are released only once a block is in hand, so a
 // failed run leaves the worktree holding what it held.
 const claimBlock = async (place, range) => {
-  const location = { ...place, incarnation: incarnationOf(place.gitDir) };
+  const location = { ...place, incarnation: await incarnationOf(place.gitDir) };
   const { root, folder } = location;
   const own = readClaims(folder).filter((claim) => claim.ownerId === ownerId(root));
   const ownInRange = own.filter((claim) => range.bases.includes(claim.base));
@@ -464,7 +474,9 @@ const withWorktreeLock = async ({ root, folder }, action) => {
   try {
     return await action();
   } finally {
-    // A signal that came during the action is handled before its handler goes, not lost.
+    // A signal that came during the action is read on the loop's next turn: when the action
+    // resumed from I/O, that is after the first immediate, so wait two before the handler goes.
+    await new Promise(setImmediate);
     await new Promise(setImmediate);
     unsubscribe.forEach((remove) => remove());
     releaseLock(lock, token);

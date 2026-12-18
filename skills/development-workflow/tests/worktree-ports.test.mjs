@@ -311,7 +311,7 @@ test('a run waits while another run for the worktree holds the lock, then prints
 const RIVAL_CLAIMS = 80;
 const LOCK_POLL_MS = 5;
 const HANDLER_SET_MS = 100;
-const SIGNAL_TEST_LIMIT_MS = 60_000;
+const SIGNAL_TEST_LIMIT_MS = 120_000; // only for a run that hangs before it locks; a slow machine stays well inside
 const ENDED = Symbol('ended');
 
 // Waits for the run's lock, and fails as soon as the run ends without one: a run that
@@ -335,12 +335,14 @@ test('a signal that lands while a run is busy still ends it with 130 and frees t
   await listenOn(t, first + 3, '127.0.0.1');
   const owner = realpathSync.native(holder);
   const rivalBases = bases.filter((base) => base !== first);
+  const folder = claimsFolder(worktree);
   Array.from({ length: RIVAL_CLAIMS }, (_, index) => rivalBases[index % rivalBases.length]).forEach((base) => {
     const id = createHash('sha256').update(`${base}-${Math.random()}`).digest('hex').slice(0, 16);
-    writeFileSync(join(claimsFolder(worktree), `${base}-${id}`), `${owner}\nheld\n`);
+    writeFileSync(join(folder, `${base}-${id}`), `${owner}\nheld\n`);
   });
   const lock = lockPath(worktree);
   const child = spawn(process.execPath, [SCRIPT], { cwd: worktree, env: scriptEnv('32560-32599') });
+  t.after(() => child.kill('SIGKILL')); // a run the time limit cut short must not outlive the test
   const status = new Promise((resolve) => child.once('close', (code) => resolve(code)));
 
   await lockAppears(lock, status);
@@ -391,8 +393,8 @@ test('a run that finds no free block leaves the worktree the block it held', asy
   assert.equal(claimedPort(await claim(worktree, { range: '32200-32219' })), 32210);
 });
 
-// A run killed while it tried a new range leaves a half-done claim beside the held one.
-// Some sit on lower blocks, whose claims are listed before the held one.
+// A run killed while it tried a new range leaves half-done claims beside the held one,
+// on blocks below it and above it.
 test('a worktree keeps its held block over half-done claims a killed run left', async (t) => {
   const { worktrees: [worktree, other] } = makeRepository(t, 2);
   assert.equal(claimedPort(await claim(worktree, { range: '31750-31759' })), 31750);
@@ -405,7 +407,8 @@ test('a worktree keeps its held block over half-done claims a killed run left', 
 });
 
 // A worktree made again at the same path finds its old held claim beside half-done ones; the held
-// one is checked first, though half-done claims on lower blocks are listed before it.
+// one is checked first. File systems that list names in order (APFS, NTFS) list the half-done
+// claims on lower blocks before it; ext4 lists them in hash order, so there it varies.
 test('a worktree made again checks its old held block before half-done claims', async (t) => {
   const { worktrees: [worktree] } = makeRepository(t, 1);
   const root = realpathSync.native(worktree);

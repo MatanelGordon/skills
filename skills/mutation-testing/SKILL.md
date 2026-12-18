@@ -64,8 +64,13 @@ git worktree add -b mutation/<topic> <temporary-path> <frozen-commit>
 If the suite starts or reaches a server, claim the worktree's ports first with
 `development-workflow`'s `worktree-ports.mjs` (in that skill's `scripts/`),
 start servers on that block and point the tests at it, so mutants never run
-against another worktree's server. Without that skill, say
-the run's ports were not isolated.
+against another worktree's server. Pass the block to the engine on its
+command line, as `WORKTREE_PORT=${WORKTREE_PORT:?}`: a shell variable alone
+never reaches its workers. An engine that runs workers in parallel needs a
+port per worker, and worker numbers are no guide (StrykerJS gives each
+restarted worker a new, higher one): let each server a test starts itself
+listen on port 0 and hand the tests the port it got; if the code cannot, run
+one worker. Without that skill, say the run's ports were not isolated.
 
 Install/configure tools only in the disposable worktree. Read
 [adapter-contract.md](references/adapter-contract.md), then one language adapter.

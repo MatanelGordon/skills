@@ -457,12 +457,19 @@ const isRunning = (pid) => {
 
 // The pids a startup file wrote to `pids` in its home that still run once the probe's
 // leftovers have had time to be reaped. The test stops any it finds.
-const survivors = async (t, home) => {
-  const pids = readFileSync(join(home, 'pids'), 'utf8').split(/\s+/).filter(Boolean).map(Number);
-  t.after(() => pids.filter(isRunning).forEach((pid) => process.kill(pid, 'SIGKILL')));
+const pidsIn = (home) => readFileSync(join(home, 'pids'), 'utf8').split(/\s+/).filter(Boolean).map(Number);
+
+// Waits, up to REAP_WAIT_MS, for every one of `pids` to end; returns those still running.
+const waitUntilGone = async (pids) => {
   const deadline = Date.now() + REAP_WAIT_MS;
   while (pids.some(isRunning) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, REAP_POLL_MS));
   return pids.filter(isRunning);
+};
+
+const survivors = async (t, home) => {
+  const pids = pidsIn(home);
+  t.after(() => pids.filter(isRunning).forEach((pid) => process.kill(pid, 'SIGKILL')));
+  return waitUntilGone(pids);
 };
 
 const reportOf = (result) => {
@@ -560,8 +567,6 @@ test('precheck.sh finds a wrapper in zsh too, function or alias', { skip: option
   }
 });
 
-// Prezto turns CLOBBER off by default, and zsh startup files can change the arguments
-// a `zsh -c` script gets; neither may lose the answer or write into the project.
 // A startup file that writes a file, or starts a daemon in a session of its own that keeps
 // writing where it started, must neither reach the project nor cost the report.
 const DETACHED_WRITER = [
@@ -578,10 +583,9 @@ const DETACHED_WRITER = [
 
 // The writer is stopped, and gone, before the test's folders are removed: it writes into one.
 const stopWriters = async (home) => {
-  const pids = readFileSync(join(home, 'pids'), 'utf8').split(/\s+/).filter(Boolean).map(Number);
+  const pids = pidsIn(home);
   pids.filter(isRunning).forEach((pid) => process.kill(pid, 'SIGKILL'));
-  const deadline = Date.now() + REAP_WAIT_MS;
-  while (pids.some(isRunning) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, REAP_POLL_MS));
+  await waitUntilGone(pids);
 };
 
 test('precheck.sh keeps what startup files write out of the project and out of its report', options, async (t) => {
@@ -595,6 +599,8 @@ test('precheck.sh keeps what startup files write out of the project and out of i
   assert.equal(existsSync(join(result.home, 'stray')), false, 'a startup file wrote into the project');
 });
 
+// Prezto turns CLOBBER off by default, and zsh startup files can change the arguments
+// a `zsh -c` script gets; neither may lose the answer or write into the project.
 test('precheck.sh hears zsh whatever its startup files set', { skip: options.skip || (!ZSH && 'zsh is not installed') }, (t) => {
   for (const setting of ['unsetopt CLOBBER', 'set -- clobbered extra', 'shift']) {
     const result = precheckWithShell(t, { shell: ZSH, rc: `codex() { :; }\n${setting}` });

@@ -23,13 +23,13 @@
   (zsh's CLOBBER off, as Prezto sets it) or leave running can bury, misdirect
   or delay it, and every process left in the check's session is stopped
   afterwards. A shell other than bash or zsh tells the agent to ask the user.
-  Every dispatch line now starts with `command codex`, so a wrapper loaded into the agent's own shell
-  never catches a worker by accident, and pre-flight's own calls skip wrappers
-  too. `references/invocation.md` shows the launch through the wrapper and
-  says resumes always launch directly; the worker's status file gains a
-  `QUESTION:` line, since a wrapper can swallow the final report. `--json`
-  lists wrappers under `wrappers` and `wrapper_check`; the exit code is
-  unchanged.
+  Every dispatch line now starts with `command codex`, so a wrapper loaded into
+  the agent's own shell never catches a worker by accident, and pre-flight's
+  own calls skip wrappers too. `references/invocation.md` shows the launch
+  through the wrapper and says resumes always launch directly; the worker's
+  status file gains a `QUESTION:` line, since a wrapper can swallow the final
+  report. `--json` lists wrappers under `wrappers` and `wrapper_check`; the
+  exit code is unchanged.
 
 ## 1.25.1 — 2026-12-18
 

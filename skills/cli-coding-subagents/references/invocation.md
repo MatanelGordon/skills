@@ -180,8 +180,9 @@ within two minutes, tell the user what you see. Offer the direct launch, and
 start it, only once the user says the wrapped run has stopped (for codex,
 `pgrep -fl -- "[-]C $WT( |\$)"` shows one still running; the brackets keep
 pgrep from matching your own shell's command line, and the end keeps it from
-matching a worktree whose name starts with this one's): two workers in one worktree
-undo each other's work.
+matching a worktree whose name starts with this one's. pgrep reads the path as
+a pattern, so when it holds `(`, `[` or `+`, look for `-C $WT` in `ps -Ao args`
+yourself): two workers in one worktree undo each other's work.
 A wrapper can also swallow the final report: copilot prints it, and a wrapper
 that sends the output elsewhere leaves `$LOG` empty. Read it from the status
 file then, whose last version carries the same `STATUS`, `CHANGED`, `TESTS`,

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
-  chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync,
+  chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync,
   realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -440,7 +440,9 @@ const precheckWithShell = (t, { shell = BASH, rc = '', files = {}, env = {}, arg
   writeFileSync(join(root, '.zshrc'), `${rc}\n`);
   Object.entries(files).forEach(([name, content]) => writeFileSync(join(root, name), `${content}\n`));
   const path = fakeBin(root, bins);
-  const result = run('bash', [join(SCRIPTS, 'precheck.sh'), ...args], { env: { HOME: root, ZDOTDIR: root, PATH: path, SHELL: shell, ...env } });
+  const result = run('bash', [join(SCRIPTS, 'precheck.sh'), ...args], {
+    cwd: root, env: { HOME: root, ZDOTDIR: root, PATH: path, SHELL: shell, ...env },
+  });
   return { ...result, home: root };
 };
 
@@ -558,6 +560,18 @@ test('precheck.sh finds a wrapper in zsh too, function or alias', { skip: option
   }
 });
 
+// Prezto turns CLOBBER off by default, and zsh startup files can change the arguments
+// a `zsh -c` script gets; neither may lose the answer or write into the project.
+test('precheck.sh hears zsh whatever its startup files set', { skip: options.skip || (!ZSH && 'zsh is not installed') }, (t) => {
+  for (const setting of ['unsetopt CLOBBER', 'set -- clobbered extra', 'shift']) {
+    const result = precheckWithShell(t, { shell: ZSH, rc: `codex() { :; }\n${setting}` });
+    const report = reportOf(result);
+    assert.deepEqual(report.wrapper_check, { shell: 'zsh', result: 'checked' }, setting);
+    assert.deepEqual(report.wrappers.map(({ tool }) => tool), ['codex'], setting);
+    assert.deepEqual(readdirSync(result.home).filter((name) => ['clobbered', 'extra', 'codex'].includes(name)), [], setting);
+  }
+});
+
 test('precheck.sh says when it could not ask the user\'s shell, and never hangs on it', options, async (t) => {
   const other = reportOf(precheckWithShell(t, { shell: '/bin/sh' }));
   assert.deepEqual(other.wrapper_check, { shell: 'sh', result: 'unsupported' });
@@ -591,6 +605,7 @@ test('the skill asks how to launch a wrapped CLI, and every launch says which wa
   assert.match(skill, /`CLI_SUBAGENTS_LAUNCH=direct` also skips the check/);
   assert.match(skill, /that pre-flight did not report, treat it as `WRAPPED`/);
   assert.match(invocation, /only once the user says the wrapped run has stopped/);
+  assert.match(invocation, /pgrep -fl -- "\[-\]C \$WT"/);
   assert.match(invocation, /^.*```bash[^`]*\bcommand codex exec \\/);
   assert.match(invocation, /cd "\$WT" && command codex exec --color never resume/);
   assert.match(invocation, /"\$SHELL" -lic 'codex "\$@"' codex exec/);

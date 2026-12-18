@@ -128,7 +128,7 @@ dispatch blocks show, which skip aliases and functions even where your own
 shell loaded them. Through the wrapper: the form in
 [references/invocation.md](references/invocation.md#wrapped-clis). A
 `NOT CHECKED` line means pre-flight could not ask the user's shell (not bash
-or zsh, or no answer in time): run `type codex copilot` in your own shell and
+or zsh, or it exited or ran out of time before answering): run `type codex copilot` in your own shell and
 treat an alias or a function there the same way; when the user's shell is
 another one, such as fish, ask the user whether it wraps them. The check runs
 without a terminal, and a startup file can behave differently there, so if

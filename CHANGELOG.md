@@ -9,9 +9,11 @@
   a `WRAPPED` line with the shell flags that found it, and the agent asks once
   whether workers launch through the wrapper or straight to the CLI;
   `CLI_SUBAGENTS_LAUNCH=direct` or `=wrapper` answers for good, and `direct`
-  skips the check. The shell writes its answer to a file of its own, so
-  nothing its startup files print or leave running can bury or delay it, and
-  every process left in the check's session is stopped afterwards. A shell
+  skips the check. The shell writes its answer to a file made for it, whose
+  path is part of the question, so nothing its startup files print, set
+  (zsh's CLOBBER off, as Prezto sets it) or leave running can bury, misdirect
+  or delay it, and every process left in the check's session is stopped
+  afterwards. A shell
   other than bash or zsh tells the agent to ask the user. Every dispatch line now
   starts with `command codex`, so a wrapper loaded into the agent's own shell
   never catches a worker by accident, and pre-flight's own calls skip wrappers

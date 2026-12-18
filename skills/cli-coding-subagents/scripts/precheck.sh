@@ -385,9 +385,12 @@ if [ "$TARGET" = "copilot" ] || [ "$TARGET" = "all" ]; then check_copilot; fi
 # this script never reads, so that shell is asked, in a session of its own.
 # zsh reads every startup file as an interactive login shell; bash reads its
 # login files or ~/.bashrc, never both, so it is asked both ways. The shell
-# writes its answer to a file only the question names, ending with a marker,
-# so nothing the startup files print or leave running can bury the answer or
-# hold it open. Once the shell has answered, or WRAPPER_PROBE_SECONDS have
+# appends its answer, ending with a marker, to a file made for it beforehand
+# (zsh with CLOBBER off, as Prezto sets it, will not create one). The path is
+# written into the question, not passed as an argument, because zsh startup
+# files can change a -c script's arguments; the shell runs in that file's
+# folder. So nothing the startup files print, change or leave running can bury
+# the answer, misdirect it, or hold it open. Once the shell has answered, or WRAPPER_PROBE_SECONDS have
 # passed for all of it, every process still in that session is killed; a
 # daemon that started a session of its own is left alone.
 # CLI_SUBAGENTS_LAUNCH=direct skips the check: a direct launch skips wrappers
@@ -396,10 +399,10 @@ if [ "$TARGET" = "copilot" ] || [ "$TARGET" = "all" ]; then check_copilot; fi
 WRAPPER_PROBE_SECONDS=8
 probe_wrappers() { # tools...
   python3 - "${SHELL:-}" "$WRAPPER_PROBE_SECONDS" "$LAUNCH_CHOICE" "$@" <<'PY'
-import json, os, signal, subprocess, sys, tempfile, time
+import json, os, shlex, signal, subprocess, sys, tempfile, time
 shell, seconds, launch, tools = sys.argv[1], float(sys.argv[2]), sys.argv[3], sys.argv[4:]
 name = os.path.basename(shell) if shell else "none"
-QUERIES = {"bash": 'builtin type -t -- "$n"', "zsh": 'builtin whence -w -- "$n"'}
+QUERIES = {"bash": 'builtin type -t -- "$__cli_subagents_tool"', "zsh": 'builtin whence -w -- "$__cli_subagents_tool"'}
 FLAGS = {"bash": ["-lic", "-ic"], "zsh": ["-lic"]}
 END, POLL_SECONDS, EXIT_GRACE_SECONDS, REAP_SECONDS = "__cli_subagents_done__", 0.05, 0.5, 1
 KILL_ROUNDS = 3  # a process killed while it starts another leaves that one for the next round
@@ -466,10 +469,13 @@ def stop_session(proc, answered):
 def ask(flags, deadline, folder):
     """One shell, asked once: ("checked", {tool: kind}) or the reason it gave no answer."""
     path = os.path.join(folder, flags.lstrip("-"))
-    script = ('f=$1; shift; for n in "$@"; do builtin printf "%s %s\\n" "$n" "$(' + QUERIES[name]
-              + ' 2>/dev/null)" >> "$f"; done; builtin printf "%s\\n" ' + END + ' >> "$f"')
+    open(path, "x").close()
+    target = shlex.quote(path)
+    script = ('for __cli_subagents_tool in ' + " ".join(map(shlex.quote, tools)) + '; do '
+              'builtin printf "%s %s\\n" "$__cli_subagents_tool" "$(' + QUERIES[name] + ' 2>/dev/null)" >> '
+              + target + '; done; builtin printf "%s\\n" ' + END + ' >> ' + target)
     try:
-        proc = subprocess.Popen([shell, flags, script, name, path, *tools], stdin=QUIET, stdout=QUIET,
+        proc = subprocess.Popen([shell, flags, script], cwd=folder, stdin=QUIET, stdout=QUIET,
                                 stderr=QUIET, start_new_session=True)
     except OSError:
         return "unsupported", {}
@@ -517,7 +523,7 @@ def line(tool, status, detail, action):
 check = report["check"]
 if check["result"] not in ("checked", "skipped"):
     reason = {"timed out": "did not answer in time", "no answer": "exited before answering"}.get(
-        check["result"], "is not bash or zsh")
+        check["result"], "is not bash or zsh, or could not be run")
     standing = "" if choice == "ask" else f" (standing answer: CLI_SUBAGENTS_LAUNCH={choice})"
     line("shell", "NOT CHECKED", f"wrappers: {check['shell']} {reason}",
          f"run `type {' '.join(tools)}` in your own shell, and if the user's shell is not bash or zsh,"

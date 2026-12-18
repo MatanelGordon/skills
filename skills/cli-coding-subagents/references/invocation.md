@@ -170,18 +170,21 @@ its login files or `~/.bashrc`, can need `-ic` instead.
 
 For copilot, put `copilot` in both places `codex` appears before `exec`, drop
 `exec`, and pass the copilot flags; the wrapper picks its own Node. `"$@"`
-hands every argument over untouched, quotes and all. The wrapper decides where
+hands every argument over untouched, quotes and all, though a zsh startup file
+that runs `set --` or `shift` changes them first: if a wrapped worker starts
+with the wrong arguments, offer the direct launch. The wrapper decides where
 the worker runs, so the log can stay empty and the exit code can be the
 wrapper's own. Follow the worker through its status file and its commits, as
 the next section shows, not through the log. If its status file has not appeared
 within two minutes, tell the user what you see. Offer the direct launch, and
 start it, only once the user says the wrapped run has stopped (for codex,
-`pgrep -fl -- "-C $WT"` shows one still running): two workers in one worktree
+`pgrep -fl -- "[-]C $WT"` shows one still running; the brackets keep pgrep
+from matching your own shell's command line): two workers in one worktree
 undo each other's work.
 A wrapper can also swallow the final report: copilot prints it, and a wrapper
 that sends the output elsewhere leaves `$LOG` empty. Read it from the status
 file then, whose last version carries the same `STATUS`, `CHANGED`, `TESTS`,
-`NOTES` and `QUESTION` lines.
+`NOTES`, `QUESTION` and `BLOCKED` lines.
 
 Resumes always launch directly, as [Follow-ups](#follow-ups-resume-dont-re-dispatch)
 shows, even when the first run went through the wrapper. `codex exec resume`

@@ -49,8 +49,8 @@ const scriptEnv = (range) => {
   return range === undefined ? base : { ...base, WORKTREE_PORT_RANGE: range };
 };
 
-const claim = (cwd, { range, args = [] } = {}) => new Promise((resolve, reject) => {
-  const child = spawn(process.execPath, [SCRIPT, ...args], { cwd, env: scriptEnv(range) });
+const claim = (cwd, { range, args = [], env = scriptEnv(range) } = {}) => new Promise((resolve, reject) => {
+  const child = spawn(process.execPath, [SCRIPT, ...args], { cwd, env });
   const output = { stdout: '', stderr: '' };
   child.stdout.on('data', (chunk) => { output.stdout += chunk; });
   child.stderr.on('data', (chunk) => { output.stderr += chunk; });
@@ -118,6 +118,46 @@ test('worktrees of one repository never share a block, and a full range fails cl
   assert.match(third.stderr, /22000-22019/);
 });
 
+// The main checkout's git folder is reported relative to it, unlike a linked worktree's.
+test('the main checkout holds its block against linked worktrees, and its claim stays out of git status', async (t) => {
+  const { main, worktrees: [worktree] } = makeRepository(t, 1);
+  const range = '26400-26409';
+  const subfolder = join(main, 'src');
+  mkdirSync(subfolder);
+
+  assert.equal(claimedPort(await claim(subfolder, { range })), 26400);
+  assert.equal((await claim(worktree, { range })).status, 1);
+  assert.equal(git(main, 'status', '--porcelain', '--ignored'), '');
+});
+
+// Paths come back from git as text; a space or a non-ASCII letter must not make a live claim look stale.
+test('a worktree whose path has spaces and non-ASCII letters keeps its block', async (t) => {
+  const { main } = makeRepository(t, 0);
+  const worktrees = ['my worktree é', 'other worktree ü'].map((name, index) => {
+    const path = join(dirname(main), name);
+    git(main, 'worktree', 'add', '-q', '-b', `named-${index}`, path);
+    return path;
+  });
+  const range = '26500-26509';
+
+  assert.equal(claimedPort(await claim(worktrees[0], { range })), 26500);
+  assert.equal((await claim(worktrees[1], { range })).status, 1);
+  assert.equal(claimedPort(await claim(worktrees[0], { range })), 26500);
+});
+
+// Only whole blocks inside the range: none may start below LOW or run past HIGH.
+test('a range whose ends are not multiples of ten hands out only the whole blocks inside it', async (t) => {
+  const { worktrees } = makeRepository(t, 3);
+  const range = '26205-26235';
+
+  const first = claimedPort(await claim(worktrees[0], { range }));
+  const second = claimedPort(await claim(worktrees[1], { range }));
+  const third = await claim(worktrees[2], { range });
+
+  assert.deepEqual([first, second].sort(byNumber), [26210, 26220]);
+  assert.equal(third.status, 1, `handed out a block outside ${range}: ${third.stdout}`);
+});
+
 const HOLDERS = [
   { label: 'IPv4 loopback', host: '127.0.0.1', range: '22500-22519' },
   { label: 'IPv6 loopback', host: '::1', range: '22600-22619' },
@@ -134,10 +174,29 @@ for (const { label, host, range } of HOLDERS) {
     const [low] = range.split('-').map(Number);
     const holder = await listenOn(t, low + 3, host);
 
+    // Only the held block in range: whichever block the hash tries first, this one must be refused.
+    assert.equal((await claim(worktrees[0], { range: `${low}-${low + BLOCK_SIZE - 1}` })).status, 1);
     assert.equal(claimedPort(await claim(worktrees[0], { range })), low + BLOCK_SIZE);
 
     await closeServer(holder);
     assert.equal(claimedPort(await claim(worktrees[1], { range })), low);
+  });
+}
+
+// The probe must cover the whole block: an off-by-one leaves its first or last port unchecked.
+// One block in the range, so the result does not depend on which block the hash tries first.
+for (const { label, offset, low } of [
+  { label: 'first', offset: 0, low: 26000 },
+  { label: 'last', offset: BLOCK_SIZE - 1, low: 26100 },
+]) {
+  test(`a block whose ${label} port another program holds is never handed out`, async (t) => {
+    const { worktrees: [worktree] } = makeRepository(t, 1);
+    await listenOn(t, low + offset, '127.0.0.1');
+
+    const result = await claim(worktree, { range: `${low}-${low + BLOCK_SIZE - 1}` });
+
+    assert.equal(result.status, 1, `handed out a block with a busy port: ${result.stdout}`);
+    assert.equal(result.stdout, '');
   });
 }
 
@@ -180,6 +239,16 @@ test('changing the range moves the claim into the new range', async (t) => {
   assert.equal(claimedPort(await claim(worktree, { range: '24300-24309' })), 24300);
 });
 
+test('a worktree that moves to a new range frees its old block for other worktrees', async (t) => {
+  const { worktrees } = makeRepository(t, 2);
+  const oldRange = '26300-26309';
+
+  assert.equal(claimedPort(await claim(worktrees[0], { range: oldRange })), 26300);
+  assert.equal(claimedPort(await claim(worktrees[0], { range: '26310-26319' })), 26310);
+
+  assert.equal(claimedPort(await claim(worktrees[1], { range: oldRange })), 26300);
+});
+
 test('claims never show up in any working tree', async (t) => {
   const { main, worktrees: [worktree] } = makeRepository(t, 1);
 
@@ -195,6 +264,19 @@ test('outside a git repository it exits 4 and says why', async (t) => {
   assert.equal(result.status, 4);
   assert.equal(result.stdout, '');
   assert.match(result.stderr, /not inside a git repository/i);
+});
+
+// Exit 4 tells the agent there is no worktree to isolate; a missing git must not be mistaken for that.
+test('when git cannot run it exits 1, not 4, and says so', async (t) => {
+  const { worktrees: [worktree] } = makeRepository(t, 1);
+  const withoutPath = Object.fromEntries(Object.entries(scriptEnv('26600-26609'))
+    .filter(([key]) => key.toUpperCase() !== 'PATH'));
+
+  const result = await claim(worktree, { env: { ...withoutPath, PATH: scratch(t) } });
+
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, '');
+  assert.match(result.stderr, /cannot run git/i);
 });
 
 for (const range of ['abc', '29000-20000', '20001-20009', '80-89', '20000-70000']) {
@@ -219,6 +301,17 @@ test('more than one argument is a usage error, and --help prints the usage', asy
   assert.match(extra.stderr, /Usage/);
   assert.equal(help.status, 0);
   assert.match(help.stdout, /Usage: node worktree-ports\.mjs \[worktree-path\]/);
+});
+
+// Callers eval the output, so a usage error must print nothing there; an unknown flag is not a path.
+test('an unknown option is a usage error with nothing on stdout', async (t) => {
+  const { worktrees: [worktree] } = makeRepository(t, 1);
+
+  const result = await claim(worktree, { args: ['--port'] });
+
+  assert.equal(result.status, 64);
+  assert.equal(result.stdout, '');
+  assert.match(result.stderr, /Usage/);
 });
 
 test('development-workflow has a worktree claim its ports before anything listens', () => {

@@ -152,11 +152,13 @@ into an alias or a function. The blocks above launch the CLI itself: `command`
 skips the wrapper, and copilot's explicit Node launcher never meets it. Launch
 through the wrapper only when the user chose that, or set
 `CLI_SUBAGENTS_LAUNCH=wrapper`: hand the same arguments to the user's
-interactive shell, which loads the wrapper.
+interactive shell, which loads the wrapper. Use the shell flags the `WRAPPED`
+line printed: `-lic` reads the login files too, and bash, which reads either
+its login files or `~/.bashrc`, can need `-ic` instead.
 
 ```bash
 # The codex dispatch above, through the wrapper: same variables, same flags.
-"$SHELL" -ic 'codex "$@"' codex exec \
+"$SHELL" -lic 'codex "$@"' codex exec \
   -m gpt-5.6-sol \
   -c model_reasoning_effort="high" \
   --dangerously-bypass-approvals-and-sandbox \
@@ -173,6 +175,15 @@ the worker runs, so the log can stay empty and the exit code can be the
 wrapper's own. Follow the worker through its status file and its commits, as
 the next section shows, not through the log. If its status file has not appeared
 within two minutes, tell the user what you see and offer the direct launch.
+A wrapper can also swallow the final report: copilot prints it, and a wrapper
+that sends the output elsewhere leaves `$LOG` empty. Read it from the status
+file then, whose last version carries the same `STATUS`, `CHANGED`, `TESTS`,
+`NOTES` and `QUESTION` lines.
+
+Resumes always launch directly, as [Follow-ups](#follow-ups-resume-dont-re-dispatch)
+shows, even when the first run went through the wrapper. `codex exec resume`
+takes no `-C`, so it runs where it starts, and a wrapper may start it
+somewhere else. Tell the user a follow-up skips their wrapper.
 
 ## Watching a running worker
 

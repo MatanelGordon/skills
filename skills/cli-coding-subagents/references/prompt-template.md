@@ -111,6 +111,7 @@ CHANGED: <paths so far>
 TESTS: <command> -> pass|fail
 NOTES:
 - <decisions, assumptions>
+QUESTION: <omit unless you assumed something the orchestrator should confirm>
 BLOCKED: <what stopped you and what you need — omit unless blocked>
 ```
 

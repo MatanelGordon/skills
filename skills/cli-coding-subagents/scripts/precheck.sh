@@ -112,12 +112,12 @@ resolve_copilot_node() {
 
 # -------------------------------------------------------------------- codex
 check_codex() {
-  command -v codex >/dev/null 2>&1 || {
+  type -P codex >/dev/null 2>&1 || {
     emit codex UNAVAILABLE 40 "codex not on PATH" "install the Codex CLI"; return; }
 
   # "Not logged in" contains "logged in", so this MUST be anchored.
   local status
-  status="$(codex login status 2>&1)"
+  status="$(command codex login status 2>&1)"
   if ! printf '%s' "$status" | grep -qE '^[[:space:]]*Logged in'; then
     emit codex NOT_LOGGED_IN 10 "${status:-no response from codex login status}" \
       "ask the user to run: codex login"
@@ -268,12 +268,12 @@ check_copilot() {
       "install Node 24+, or tell the user copilot is unavailable"; return
   fi
   export PATH="$COPILOT_NODE_DIR:$PATH"
-  command -v copilot >/dev/null 2>&1 || {
+  type -P copilot >/dev/null 2>&1 || {
     emit copilot UNAVAILABLE 40 "copilot not on PATH" "install the Copilot CLI"; return; }
 
   # Prefer launching as `<node24> <copilot-js>` so the agent's own shell commands
   # keep the project's default node instead of inheriting v24 from PATH.
-  local node_note="launch: $COPILOT_NODE_DIR/node $(command -v copilot)"
+  local node_note="launch: $COPILOT_NODE_DIR/node $(type -P copilot)"
 
   # Login. An ambient GH token is a weaker signal than the CLI's own record, so
   # report which one we matched.
@@ -380,53 +380,84 @@ if [ "$TARGET" = "codex" ] || [ "$TARGET" = "all" ]; then check_codex; fi
 if [ "$TARGET" = "copilot" ] || [ "$TARGET" = "all" ]; then check_copilot; fi
 
 # ---------------------------------------------------------------- wrappers
-# Aliases and functions live in the interactive shell's config, which this
-# script never reads, so that shell is asked: in a session of its own, cut off
-# after WRAPPER_PROBE_SECONDS with everything it started, and with its noise
-# before a marker line ignored. Prints {"check": {...}, "wrappers": [...]}.
+# Aliases and functions live in the interactive shell's startup files, which
+# this script never reads, so that shell is asked, in a session of its own.
+# Its answer ends with a marker and goes to a file: a job the startup files
+# leave running can hold an output pipe open long after the answer. zsh reads
+# every startup file as an interactive login shell; bash reads its login files
+# or ~/.bashrc, never both, so it is asked both ways. Everything the probe
+# started is killed once it has answered, or after WRAPPER_PROBE_SECONDS.
+# Prints {"check": {"shell", "result"}, "wrappers": [{tool, kind, shell, flags, launch}]}.
 WRAPPER_PROBE_SECONDS=8
 probe_wrappers() { # tools...
   python3 - "${SHELL:-}" "$WRAPPER_PROBE_SECONDS" "$LAUNCH_CHOICE" "$@" <<'PY'
-import json, os, signal, subprocess, sys
+import json, os, signal, subprocess, sys, tempfile, time
 shell, seconds, launch, tools = sys.argv[1], float(sys.argv[2]), sys.argv[3], sys.argv[4:]
 name = os.path.basename(shell) if shell else "none"
 QUERIES = {"bash": 'type -t -- "$n" 2>/dev/null', "zsh": 'whence -w -- "$n" 2>/dev/null'}
-MARK = "__cli_subagents_wrappers__"
+FLAGS = {"bash": ["-lic", "-ic"], "zsh": ["-lic"]}
+MARK, END, POLL_SECONDS, REAP_SECONDS = "__cli_subagents_wrappers__", "__cli_subagents_done__", 0.05, 1
+
+def answer_in(text):
+    body = text.split(MARK, 1)[1] if MARK in text else ""
+    return body.split(END, 1)[0] if END in body else None
+
+def ask(flags, deadline):
+    """One shell, asked once: ("checked", {tool: kind}) or a reason it gave no answer."""
+    script = ('printf "%s\\n" ' + MARK + '; for n in "$@"; do printf "%s " "$n"; '
+              + QUERIES[name] + ' || echo; done; printf "%s\\n" ' + END)
+    with tempfile.TemporaryFile() as out:
+        try:
+            proc = subprocess.Popen([shell, flags, script, name, *tools], stdin=subprocess.DEVNULL,
+                                    stdout=out, stderr=subprocess.DEVNULL, start_new_session=True)
+        except OSError:
+            return "unsupported", {}
+        while True:
+            exited = proc.poll() is not None
+            out.seek(0)
+            answer = answer_in(out.read().decode("utf-8", "replace"))
+            if answer is not None or exited or time.monotonic() > deadline:
+                break
+            time.sleep(POLL_SECONDS)
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except OSError:
+            pass  # gone already, or a job that left the session: not ours to stop
+        try:
+            proc.wait(timeout=REAP_SECONDS)
+        except subprocess.TimeoutExpired:
+            pass
+    if answer is None:
+        return ("no answer" if exited else "timed out"), {}
+    kinds = {}
+    for line in answer.splitlines():
+        words = line.split()
+        if len(words) >= 2 and words[0] in tools and words[-1] in ("alias", "function"):
+            kinds[words[0]] = words[-1]
+    return "checked", kinds
 
 def report(result, wrappers=()):
     print(json.dumps({"check": {"shell": name, "result": result}, "wrappers": list(wrappers)}))
-    sys.exit(0)
 
-if name not in QUERIES or not os.access(shell, os.X_OK):
+if name not in FLAGS or not os.access(shell, os.X_OK):
     report("unsupported")
-script = 'printf "%s\\n" ' + MARK + '; for n in "$@"; do printf "%s " "$n"; ' + QUERIES[name] + ' || echo; done'
-try:
-    proc = subprocess.Popen([shell, "-ic", script, name, *tools], stdin=subprocess.DEVNULL,
-                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
-    out, _ = proc.communicate(timeout=seconds)
-except subprocess.TimeoutExpired:
-    os.killpg(proc.pid, signal.SIGKILL)
-    proc.communicate()
-    report("timed out")
-except OSError:
-    report("unsupported")
-text = out.decode("utf-8", "replace")
-if MARK not in text:
-    report("no answer")
-found = []
-for line in text.split(MARK, 1)[1].splitlines():
-    words = line.split()
-    if len(words) >= 2 and words[0] in tools and words[-1] in ("alias", "function"):
-        found.append({"tool": words[0], "kind": words[-1], "shell": name, "launch": launch})
-report("checked", found)
+    sys.exit(0)
+deadline = time.monotonic() + seconds
+result, found = "checked", {}
+for flags in FLAGS[name]:
+    outcome, kinds = ask(flags, deadline)
+    result = result if outcome == "checked" else (result if result != "checked" else outcome)
+    for tool, kind in kinds.items():
+        found.setdefault(tool, {"tool": tool, "kind": kind, "shell": name, "flags": flags, "launch": launch})
+report(result, [found[tool] for tool in tools if tool in found])
 PY
 }
 
 # The text form of the report: one WRAPPED line per wrapper, with what to do next.
-print_wrappers() { # report-json tools...
+print_wrappers() { # report-json launch-choice tools...
   python3 - "$@" <<'PY'
 import json, sys
-report, tools = json.loads(sys.argv[1]), sys.argv[2:]
+report, choice, tools = json.loads(sys.argv[1]), sys.argv[2], sys.argv[3:]
 def line(tool, status, detail, action):
     print(f"{tool:<8} {status:<14} {detail}")
     print(f"{'':<8} {'':<14} -> {action}")
@@ -434,11 +465,13 @@ check = report["check"]
 if check["result"] != "checked":
     reason = {"timed out": "did not answer in time", "no answer": "exited before answering"}.get(
         check["result"], "is not bash or zsh")
+    standing = "" if choice == "ask" else f" (standing answer: CLI_SUBAGENTS_LAUNCH={choice})"
     line("shell", "NOT CHECKED", f"wrappers: {check['shell']} {reason}",
-         f"run `type {' '.join(tools)}` in your own shell; an alias or a function there is a wrapper to ask the user about")
+         f"run `type {' '.join(tools)}` in your own shell, and if the user's shell is not bash or zsh,"
+         f" ask the user whether it wraps them; an alias or a function is a wrapper{standing}")
 for wrapper in report["wrappers"]:
     tool, launch = wrapper["tool"], wrapper["launch"]
-    through = f"\"$SHELL\" -ic '{tool} \"$@\"' {tool} ..."
+    through = f"\"$SHELL\" {wrapper['flags']} '{tool} \"$@\"' {tool} ..."
     action = {
         "direct": f"launch it directly: command {tool} ... (CLI_SUBAGENTS_LAUNCH=direct)",
         "wrapper": f"launch through the wrapper: {through} (CLI_SUBAGENTS_LAUNCH=wrapper)",
@@ -454,7 +487,7 @@ WRAPPED_TOOLS="codex copilot"
 WRAPPER_JSON="$(probe_wrappers $WRAPPED_TOOLS)"
 [ -n "$WRAPPER_JSON" ] || WRAPPER_JSON='{"check": {"shell": "none", "result": "no answer"}, "wrappers": []}'
 # shellcheck disable=SC2086
-[ "$FORMAT" = "text" ] && print_wrappers "$WRAPPER_JSON" $WRAPPED_TOOLS
+[ "$FORMAT" = "text" ] && print_wrappers "$WRAPPER_JSON" "$LAUNCH_CHOICE" $WRAPPED_TOOLS
 
 if [ "$FORMAT" = "json" ]; then
   printf '%s' "$REPORT_JSON" | python3 -c '

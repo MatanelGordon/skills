@@ -3,14 +3,19 @@
 ## 1.26.0 — 2026-12-18
 
 - `cli-coding-subagents`' pre-flight now asks the user's own shell (bash or
-  zsh, run interactively, cut off after 8 seconds) whether `codex` or `copilot`
-  is an alias or a function rather than the CLI itself, such as a wrapper that
-  runs agents in a terminal multiplexer. Each one prints a `WRAPPED` line, and
-  the agent asks once whether workers launch through the wrapper or straight
-  to the CLI; `CLI_SUBAGENTS_LAUNCH=direct` or `=wrapper` answers for good.
-  Every dispatch line now starts with `command codex`, so a wrapper loaded into
-  the agent's own shell never catches a worker by accident, and
-  `references/invocation.md` shows the launch through the wrapper. `--json`
+  zsh, run interactively and as a login shell, cut off after 8 seconds) whether
+  `codex` or `copilot` is an alias or a function rather than the CLI itself,
+  such as a wrapper that runs agents in a terminal multiplexer. Each one prints
+  a `WRAPPED` line with the shell flags that found it, and the agent asks once
+  whether workers launch through the wrapper or straight to the CLI;
+  `CLI_SUBAGENTS_LAUNCH=direct` or `=wrapper` answers for good. A job the
+  startup files leave running no longer delays the answer, and a shell other
+  than bash or zsh tells the agent to ask the user. Every dispatch line now
+  starts with `command codex`, so a wrapper loaded into the agent's own shell
+  never catches a worker by accident, and pre-flight's own calls skip wrappers
+  too. `references/invocation.md` shows the launch through the wrapper and
+  says resumes always launch directly; the worker's status file gains a
+  `QUESTION:` line, since a wrapper can swallow the final report. `--json`
   lists wrappers under `wrappers` and `wrapper_check`; the exit code is
   unchanged.
 

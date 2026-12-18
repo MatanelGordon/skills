@@ -128,7 +128,11 @@ shell loaded them. Through the wrapper: the form in
 [references/invocation.md](references/invocation.md#wrapped-clis). A
 `NOT CHECKED` line means pre-flight could not ask the user's shell (not bash
 or zsh, or no answer in time): run `type codex copilot` in your own shell and
-treat an alias or a function there the same way.
+treat an alias or a function there the same way; when the user's shell is
+another one, such as fish, ask the user whether it wraps them. Resumes launch
+directly either way, and invocation.md says why. OpenRouter mode launches
+through `ori`, which starts the CLI itself, so the question does not arise
+there.
 
 ### 2. Pick the worker
 

@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.25.0 — 2026-12-18
+
+- Added worktree port claims to `development-workflow`. When the work runs in a
+  git worktree, the agent first claims its own block of ten ports with
+  `scripts/worktree-ports.mjs`, starts every service and points every test at
+  those ports only, and gives each worker it dispatches a block of its own.
+  Agents in parallel worktrees of one repository no longer collide on default
+  ports, and no test passes against another worktree's server. A worktree keeps
+  its block across runs, a removed worktree frees its block, and every port is
+  checked free before it is handed out. Claims are lock-free files in the
+  repository's git folder, so no working tree shows them. The idea follows
+  Conductor's per-workspace port range, worktrunk's `hash_port` and wtdev; none
+  of them is a dependency.
+
 ## 1.24.1 — 2026-12-15
 
 - Made the always-on `get-the-job-done` harness lighter. It now loads the skill

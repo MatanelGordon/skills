@@ -10,6 +10,7 @@ metadata:
   author: Matanel Gordon
   source: https://github.com/MatanelGordon/skills
   depends: research-first, confidence-ranker, deep-plan, test-hardening, mutation-testing, adr
+  requires: Node >= 18 and git for the worktree port claim
 ---
 
 # Development workflow
@@ -59,6 +60,41 @@ Small changes still get a short plan in the conversation.
 If the change will enter review convergence, settle **pull-request review mode**
 (below) with the plan: ask once, "Review this through a pull request?", unless
 the answer was already given.
+
+## Worktrees: claim your own ports
+
+A worktree isolates files, not ports. Another agent may be running the same
+project in the worktree beside yours, on the same default ports. Then one
+server fails to start, or your test passes against the other worktree's
+server, on code that is not yours.
+
+So when the work runs in a git worktree, claim a block of ports before anything
+in the worktree listens on a port: a dev server, an API, a database, a test web
+server, a debugger.
+
+```bash
+node <this skill's folder>/scripts/worktree-ports.mjs   # run inside the worktree
+# WORKTREE_PORT=24310
+# WORKTREE_PORT_COUNT=10
+```
+
+The worktree gets ten ports from `WORKTREE_PORT` up: the same block on every
+run, held by no other worktree of the repository, every port free when claimed.
+
+1. Start each service on a port from the block through the project's own
+   setting (a `PORT` variable, a `--port` flag, an untracked env file), never
+   its default. Do not commit the ports.
+2. Point every test, browser check and request at those same ports.
+3. A hardcoded port with no override cannot run beside other worktrees: run
+   that step while nothing else does, or, when it is in scope, make the port
+   configurable and keep the old value as its default.
+4. To hand work to workers in their own worktrees, run the script with each
+   worker's worktree path as its argument, and put that block in the worker's
+   prompt.
+
+Exit 1 means no block in the range is free: widen it with
+`WORKTREE_PORT_RANGE=LOW-HIGH` (default `20000-29999`). Exit 4 means the folder
+is not in a git repository, so there is no worktree to isolate.
 
 ## 2. Tests first
 
@@ -228,6 +264,7 @@ stage, reason, and residual risk in one sentence.
 | Approve a review-driven fix without re-review | The fix can be incomplete or create a new defect |
 | Ship production code the final sweep added without another review pass | Review cleared a diff that did not contain it |
 | Review only the last patch | Review approval applies to the complete cumulative diff |
+| Start a server on its default port in a worktree | Another worktree uses the same default: one server fails to start, or a test passes against code that is not yours |
 | Loop past the fourth unsuccessful review | Unbounded review hides an unresolved delivery decision |
 | Run mutation testing on every feature | Cost and setup can exceed the evidence value |
 | Call incomplete mutation evidence complete | A score cannot cover unrun work or a failed harness |

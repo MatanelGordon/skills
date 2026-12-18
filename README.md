@@ -220,6 +220,12 @@ pull request ready after verification. It never merges without your explicit
 permission. If nobody answers, the mode stays off, nothing is pushed that you
 have not asked for, and review runs locally.
 
+**Worktrees.** When the work runs in a git worktree, the agent first claims
+its own block of ten ports with `worktree-ports.mjs`, then starts servers and
+points tests only at those. Agents working in parallel worktrees of one
+repository never fight over port 3000, and no test passes against another
+worktree's server.
+
 Not every change needs the full feature pipeline. Scale it honestly:
 
 <picture>
@@ -239,7 +245,7 @@ others when you install it.
 
 | Skill | What it does |
 |---|---|
-| [development-workflow](skills/development-workflow/SKILL.md) | The spine: research → plan → test-first → implement → test-harden → bounded review convergence → verify → commit. Review takes two fresh full-diff passes minimum, rechecks every production fix, and stops after a fourth unsuccessful pass. An opt-in pull-request review mode puts a draft PR up before review and never merges without your permission. Mutation testing is an explicit risk/value option, not a default feature gate. → `research-first`, `confidence-ranker`, `deep-plan`, `test-hardening`, `mutation-testing`, `adr` |
+| [development-workflow](skills/development-workflow/SKILL.md) | The spine: research → plan → test-first → implement → test-harden → bounded review convergence → verify → commit. Review takes two fresh full-diff passes minimum, rechecks every production fix, and stops after a fourth unsuccessful pass. An opt-in pull-request review mode puts a draft PR up before review and never merges without your permission. In a git worktree it first claims its own block of ports, so agents in parallel worktrees never share a server. Mutation testing is an explicit risk/value option, not a default feature gate. → `research-first`, `confidence-ranker`, `deep-plan`, `test-hardening`, `mutation-testing`, `adr` |
 | [test-hardening](skills/test-hardening/SKILL.md) | Fresh post-implementation eyes add bounded tests for observable edge cases. Red proof happens in a scratch copy/worktree, production defects return as regressions, and hosts without subagents use a declared fresh-context fallback. |
 | [mutation-testing](skills/mutation-testing/SKILL.md) | Opt-in native mutation testing for an explicit scope or budgeted critical logic. Five adapters preserve engine meanings; a direct-parent Git guard rejects production history and imports only reviewed test paths. → `test-hardening` |
 | [deep-plan](skills/deep-plan/SKILL.md) | Turns "build X" into a plan someone with zero context could execute: a clarity gate before any writing, one owner per file path, every edge case enumerated with a status, and test commands quoted verbatim. Writes a short `review.md` with diagrams for your sign-off beside the plan. Owns `.plan/`. → `visual-plan` |
@@ -325,6 +331,7 @@ and skips platform-locked skills on the wrong OS.
 | Skill | Needs |
 |---|---|
 | `impeccable-lite` | Node ≥ 18 for its optional local workflow/audit and an installed Chrome, Chromium, or Edge browser for screenshots; registry checkouts may use the pre-provisioned Puppeteer companion, while copied and npx installs retain a built-ins-only fallback. |
+| `development-workflow` | Node ≥ 18 + git for the worktree port claim; everything else is guidance |
 | `mutation-testing` | Node ≥ 18 + git for protocol gates; a compatible native engine for execution. Worktree-free hosts need a disposable clone/copy. |
 | `cli-coding-subagents` | codex + copilot CLIs, installed and authenticated; for OpenRouter mode, the `ori` CLI on PATH and an OpenRouter credential |
 | `parallel-build` | the above, plus git worktrees |

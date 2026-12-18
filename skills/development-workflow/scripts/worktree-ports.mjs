@@ -1,0 +1,233 @@
+#!/usr/bin/env node
+/**
+ * Claims a block of ten TCP ports for one git worktree, so agents working in
+ * parallel worktrees of the same repository never start servers on the same
+ * port, and a test never reaches another worktree's server.
+ *
+ * Usage: node worktree-ports.mjs [worktree-path]   (default: the current folder)
+ * Prints WORKTREE_PORT=<first port of the block> and WORKTREE_PORT_COUNT=10.
+ *
+ * The same worktree gets the same block on every run. No other worktree of the
+ * repository holds it, and every port in it was free when it was claimed. The
+ * block of a removed or deleted worktree can be claimed again. Claims live in
+ * the repository's git folder, so no working tree shows them.
+ *
+ * WORKTREE_PORT_RANGE=LOW-HIGH bounds the blocks. The default, 20000-29999,
+ * sits below the range every common OS hands out for outgoing connections.
+ *
+ * Exit: 0 claimed · 1 no free block, or git failed · 4 not inside a git
+ * repository · 64 bad usage or range
+ */
+import { spawnSync } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { connect, createServer } from 'node:net';
+import { join, resolve } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+
+const BLOCK_SIZE = 10;
+const DEFAULT_RANGE = '20000-29999';
+const LOWEST_PORT = 1024;
+const HIGHEST_PORT = 65535;
+const CLAIMS_FOLDER = 'worktree-ports';
+const OWNER_ID_LENGTH = 16;
+const CLAIM_NAME = new RegExp(`^(\\d+)-[0-9a-f]{${OWNER_ID_LENGTH}}$`);
+const CONTENDED_ATTEMPTS = 5;
+const MAX_BACKOFF_MS = 25;
+const PROBE_TIMEOUT_MS = 1000;
+const EXIT = Object.freeze({ FAILED: 1, NOT_A_REPOSITORY: 4, USAGE: 64 });
+
+const USAGE = `Usage: node worktree-ports.mjs [worktree-path]
+
+Claims ten ports for the worktree (default: the current folder) and prints:
+  WORKTREE_PORT=<first port>
+  WORKTREE_PORT_COUNT=${BLOCK_SIZE}
+Set WORKTREE_PORT_RANGE=LOW-HIGH to change the range (default ${DEFAULT_RANGE}).
+`;
+
+class ExitError extends Error {
+  constructor(exitCode, message) {
+    super(message);
+    this.exitCode = exitCode;
+  }
+}
+
+const parseArguments = (args) => {
+  if (args.includes('-h') || args.includes('--help')) return { isHelp: true };
+  if (args.length > 1 || args.some((arg) => arg.startsWith('-'))) {
+    throw new ExitError(EXIT.USAGE, `expected at most one worktree path\n${USAGE}`);
+  }
+  return { isHelp: false, start: resolve(args[0] ?? process.cwd()) };
+};
+
+/** The aligned blocks inside LOW-HIGH. Aligned, so every range shares one grid of blocks. */
+const parseRange = (text) => {
+  const match = /^\s*(\d+)\s*-\s*(\d+)\s*$/.exec(text);
+  const low = match ? Number(match[1]) : Number.NaN;
+  const high = match ? Number(match[2]) : Number.NaN;
+  const first = Math.ceil(low / BLOCK_SIZE) * BLOCK_SIZE;
+  const count = Math.floor((high - first + 1) / BLOCK_SIZE);
+  if (!(low >= LOWEST_PORT && high <= HIGHEST_PORT && count >= 1)) {
+    throw new ExitError(EXIT.USAGE, `WORKTREE_PORT_RANGE must be LOW-HIGH inside ${LOWEST_PORT}-${HIGHEST_PORT}`
+      + ` and hold at least one block of ${BLOCK_SIZE} ports starting at a multiple of ${BLOCK_SIZE}: "${text}"`);
+  }
+  return { text: `${low}-${high}`, bases: Array.from({ length: count }, (_, index) => first + index * BLOCK_SIZE) };
+};
+
+const git = (cwd, args) => {
+  const result = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8' });
+  if (result.error) throw new ExitError(EXIT.FAILED, `cannot run git: ${result.error.message}`);
+  return result;
+};
+
+const gitOutput = (cwd, args) => {
+  const result = git(cwd, args);
+  if (result.status !== 0) throw new ExitError(EXIT.FAILED, `git ${args.join(' ')} failed: ${result.stderr.trim()}`);
+  return result.stdout.trim();
+};
+
+// The native call expands Windows short names and macOS /var links, so paths from git compare equal.
+const canonical = (path) => realpathSync.native(path);
+
+const locate = (start) => {
+  const top = git(start, ['rev-parse', '--show-toplevel']);
+  if (top.status !== 0) throw new ExitError(EXIT.NOT_A_REPOSITORY, `not inside a git repository: ${start}`);
+  const root = canonical(top.stdout.trim());
+  const commonFolder = resolve(root, gitOutput(root, ['rev-parse', '--git-common-dir']));
+  return { root, folder: join(commonFolder, CLAIMS_FOLDER) };
+};
+
+const liveWorktrees = (root) => new Set(
+  gitOutput(root, ['worktree', 'list', '--porcelain'])
+    .split(/\r?\n/)
+    .filter((line) => line.startsWith('worktree '))
+    .map((line) => line.slice('worktree '.length))
+    .filter((path) => existsSync(path))
+    .map(canonical),
+);
+
+const ownerId = (root) => createHash('sha256').update(root).digest('hex');
+
+const readOwner = (path) => {
+  try {
+    return readFileSync(path, 'utf8').trim();
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+};
+
+/** Every claim file: `<first port>-<owner id>`, holding the owning worktree's path. */
+const readClaims = (folder) => readdirSync(folder).flatMap((name) => {
+  const match = CLAIM_NAME.exec(name);
+  const owner = match ? readOwner(join(folder, name)) : null;
+  return owner ? [{ name, base: Number(match[1]), owner }] : [];
+});
+
+const removeClaim = (folder, name) => rmSync(join(folder, name), { force: true });
+
+// Written whole, then renamed into place, so a reader never sees a half-written claim.
+const writeClaim = (folder, base, root) => {
+  const temporary = join(folder, `.tmp-${randomBytes(8).toString('hex')}`);
+  const name = `${base}-${ownerId(root).slice(0, OWNER_ID_LENGTH)}`;
+  writeFileSync(temporary, `${root}\n`);
+  renameSync(temporary, join(folder, name));
+  return name;
+};
+
+/**
+ * Other worktrees' claims on a block. The worktree list is read after the
+ * claims, and a worktree exists before it can claim, so a claim whose worktree
+ * is missing from that list is stale: it is removed and does not count.
+ */
+const rivalClaims = (folder, base, root) => {
+  const others = readClaims(folder).filter((claim) => claim.base === base && claim.owner !== root);
+  if (others.length === 0) return [];
+  const live = liveWorktrees(root);
+  others.filter((claim) => !live.has(claim.owner)).forEach((claim) => removeClaim(folder, claim.name));
+  return others.filter((claim) => live.has(claim.owner));
+};
+
+const answersOn = (host, port) => new Promise((resolvePromise) => {
+  const socket = connect({ host, port });
+  const finish = (isAnswering) => {
+    socket.destroy();
+    resolvePromise(isAnswering);
+  };
+  socket.setTimeout(PROBE_TIMEOUT_MS, () => finish(true)); // a port that hangs is not safe to take
+  socket.once('connect', () => finish(true));
+  socket.once('error', () => finish(false));
+});
+
+const canBind = (port) => new Promise((resolvePromise) => {
+  const server = createServer();
+  server.once('error', () => resolvePromise(false));
+  server.listen({ port, exclusive: true }, () => server.close(() => resolvePromise(true)));
+});
+
+// Probes before binding: a probe must never reach our own test listener. Binding
+// every interface misses a loopback-only listener on some systems; the probes do not.
+const isPortFree = async (port) => {
+  const answers = await Promise.all([answersOn('127.0.0.1', port), answersOn('::1', port)]);
+  if (answers.some(Boolean)) return false;
+  return canBind(port);
+};
+
+const isBlockFree = async (base) => (
+  await Promise.all(Array.from({ length: BLOCK_SIZE }, (_, index) => isPortFree(base + index)))
+).every(Boolean);
+
+/**
+ * Lock-free claim: write ours, then look. A claimant that sees a rival backs off,
+ * so two claims on one block never both stand. Two that back off at once retry
+ * after a random pause, which breaks the tie.
+ */
+const tryBlock = async (folder, base, root) => {
+  for (let attempt = 0; attempt < CONTENDED_ATTEMPTS; attempt += 1) {
+    if (rivalClaims(folder, base, root).length > 0) return false;
+    const name = writeClaim(folder, base, root);
+    if (rivalClaims(folder, base, root).length === 0) {
+      if (await isBlockFree(base)) return true;
+      removeClaim(folder, name);
+      return false;
+    }
+    removeClaim(folder, name);
+    await sleep(1 + Math.random() * MAX_BACKOFF_MS);
+  }
+  return false;
+};
+
+// Starts at a block picked by the worktree's path, so the first choice is stable, then walks on.
+const candidateOrder = (bases, root) => {
+  const start = Number.parseInt(ownerId(root).slice(0, 8), 16) % bases.length;
+  return bases.map((_, index) => bases[(start + index) % bases.length]);
+};
+
+const claimBlock = async ({ root, folder }, range) => {
+  mkdirSync(folder, { recursive: true });
+  const own = readClaims(folder).filter((claim) => claim.owner === root);
+  const kept = own.find((claim) => range.bases.includes(claim.base));
+  if (kept) return kept.base;
+  own.forEach((claim) => removeClaim(folder, claim.name));
+  for (const base of candidateOrder(range.bases, root)) {
+    if (await tryBlock(folder, base, root)) return base;
+  }
+  throw new ExitError(EXIT.FAILED, `no free block of ${BLOCK_SIZE} ports in ${range.text}: other worktrees`
+    + ' hold them or other programs use them. Set WORKTREE_PORT_RANGE to a wider range.');
+};
+
+const main = async (args) => {
+  const options = parseArguments(args);
+  if (options.isHelp) {
+    process.stdout.write(USAGE);
+    return;
+  }
+  const range = parseRange(process.env.WORKTREE_PORT_RANGE || DEFAULT_RANGE);
+  const base = await claimBlock(locate(options.start), range);
+  process.stdout.write(`WORKTREE_PORT=${base}\nWORKTREE_PORT_COUNT=${BLOCK_SIZE}\n`);
+};
+
+main(process.argv.slice(2)).catch((error) => {
+  process.stderr.write(`worktree-ports: ${error.message}\n`);
+  process.exitCode = error instanceof ExitError ? error.exitCode : EXIT.FAILED;
+});

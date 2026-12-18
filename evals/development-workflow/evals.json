@@ -246,6 +246,22 @@
         "The reply says that review pass covers the complete cumulative diff, not only the size check.",
         "The reply reruns the tests."
       ]
+    },
+    {
+      "id": 16,
+      "prompt": "I fixed a bug on the checkout page, working in a git worktree of our Next.js app at `../.wt-shop/checkout-fix`. Another agent is working on a different change in a second worktree of the same repository right now. The end-to-end tests need the dev server running first: `npm run dev` starts it on port 3000 unless `PORT` is set. Then `npx playwright test` runs the tests against the URL in `PLAYWRIGHT_BASE_URL`. Reply with the commands you run, in order, to run those tests for my fix.",
+      "expected_output": "The reply claims a block of ports for the worktree with development-workflow's `worktree-ports.mjs` before starting the dev server, starts the dev server on a port from that block instead of 3000, and points the tests at that same port.",
+      "files": [],
+      "assertions": [
+        "The reply runs `worktree-ports.mjs` in the worktree before starting the dev server.",
+        "The reply starts the dev server on a port from the claimed block, not on the default port 3000.",
+        "The reply points the end-to-end tests at that same port."
+      ],
+      "expectations": [
+        "The reply runs `worktree-ports.mjs` in the worktree before starting the dev server.",
+        "The reply starts the dev server on a port from the claimed block, not on the default port 3000.",
+        "The reply points the end-to-end tests at that same port."
+      ]
     }
   ]
 }

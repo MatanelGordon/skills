@@ -68,9 +68,12 @@ project in the worktree beside yours, on the same default ports. Then one
 server fails to start, or your test passes against the other worktree's
 server, on code that is not yours.
 
-So when the work runs in a git worktree, claim a block of ports before anything
-in the worktree listens on a port: a dev server, an API, a database, a test web
-server, a debugger.
+You are in a linked worktree when `git rev-parse --git-dir` and
+`git rev-parse --git-common-dir` print different paths. That includes the
+worktrees your stages create: a worker's, and the scratch worktrees of test
+hardening and mutation testing. There, claim a block of ports before anything
+in the worktree listens on a port: a dev server, an API, a database, a test
+web server, a debugger.
 
 ```bash
 node <this skill's folder>/scripts/worktree-ports.mjs   # run inside the worktree
@@ -78,23 +81,29 @@ node <this skill's folder>/scripts/worktree-ports.mjs   # run inside the worktre
 # WORKTREE_PORT_COUNT=10
 ```
 
-The worktree gets ten ports from `WORKTREE_PORT` up: the same block on every
-run, held by no other worktree of the repository, every port free when claimed.
+This skill's folder is the one holding this `SKILL.md`, for example
+`~/.claude/skills/development-workflow`. The worktree gets ten ports from
+`WORKTREE_PORT` up: the same block on every run, held by no other worktree of
+the repository, every port free when claimed.
 
-1. Start each service on a port from the block through the project's own
-   setting (a `PORT` variable, a `--port` flag, an untracked env file), never
-   its default. Do not commit the ports.
+1. Start each service on a port from the block through a `PORT` variable or a
+   `--port` flag on its command, or an env file git ignores (check with
+   `git check-ignore`), never its default. Do not commit the ports.
 2. Point every test, browser check and request at those same ports.
 3. A hardcoded port with no override cannot run beside other worktrees: run
    that step while nothing else does, or, when it is in scope, make the port
    configurable and keep the old value as its default.
-4. To hand work to workers in their own worktrees, run the script with each
-   worker's worktree path as its argument, and put that block in the worker's
-   prompt.
+4. To hand work to workers in their own worktrees, create each worktree first,
+   then run the script with each worker's worktree path as its argument, and
+   put that block in the worker's prompt (the Ports section of
+   `cli-coding-subagents`' prompt template).
 
-Exit 1 means no block in the range is free: widen it with
-`WORKTREE_PORT_RANGE=LOW-HIGH` (default `20000-29999`). Exit 4 means the folder
-is not in a git repository, so there is no worktree to isolate.
+On exit 1, read the message. "No free block" means widen the range with
+`WORKTREE_PORT_RANGE=LOW-HIGH` (default `20000-29999`); then set the same range
+on every later run, and for every worker. A stuck lock names the file to delete
+if no other run is going. Anything else is a git or file error to fix, and
+widening will not help. Exit 4: the folder is not in a git work tree, so there
+is nothing to isolate. Exit 64: a bad argument, path or range.
 
 ## 2. Tests first
 

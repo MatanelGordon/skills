@@ -6,6 +6,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 const skillRoot = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -94,7 +95,7 @@ test('claims an aligned block of ten ports inside the default range', async (t) 
 
 test('a worktree gets the same block again, from any folder in it, while its own server listens', async (t) => {
   const { worktrees: [worktree] } = makeRepository(t, 1);
-  const range = '21000-21999';
+  const range = '30000-30099';
   const first = claimedPort(await claim(worktree, { range }));
   await listenOn(t, first, '127.0.0.1');
   const subfolder = join(worktree, 'src', 'app');
@@ -106,27 +107,27 @@ test('a worktree gets the same block again, from any folder in it, while its own
 
 test('worktrees of one repository never share a block, and a full range fails clearly', async (t) => {
   const { worktrees } = makeRepository(t, 3);
-  const range = '22000-22019';
+  const range = '30100-30119';
 
   const first = claimedPort(await claim(worktrees[0], { range }));
   const second = claimedPort(await claim(worktrees[1], { range }));
   const third = await claim(worktrees[2], { range });
 
-  assert.deepEqual([first, second].sort(byNumber), [22000, 22010]);
+  assert.deepEqual([first, second].sort(byNumber), [30100, 30110]);
   assert.equal(third.status, 1);
   assert.equal(third.stdout, '');
   assert.match(third.stderr, /no free block/i);
-  assert.match(third.stderr, /22000-22019/);
+  assert.match(third.stderr, /30100-30119/);
 });
 
 // The main checkout's git folder is reported relative to it, unlike a linked worktree's.
 test('the main checkout holds its block against linked worktrees, and its claim stays out of git status', async (t) => {
   const { main, worktrees: [worktree] } = makeRepository(t, 1);
-  const range = '26400-26409';
+  const range = '31500-31509';
   const subfolder = join(main, 'src');
   mkdirSync(subfolder);
 
-  assert.equal(claimedPort(await claim(subfolder, { range })), 26400);
+  assert.equal(claimedPort(await claim(subfolder, { range })), 31500);
   assert.equal((await claim(worktree, { range })).status, 1);
   assert.equal(git(main, 'status', '--porcelain', '--ignored'), '');
 });
@@ -139,30 +140,30 @@ test('a worktree whose path has spaces and non-ASCII letters keeps its block', a
     git(main, 'worktree', 'add', '-q', '-b', `named-${index}`, path);
     return path;
   });
-  const range = '26500-26509';
+  const range = '31600-31609';
 
-  assert.equal(claimedPort(await claim(worktrees[0], { range })), 26500);
+  assert.equal(claimedPort(await claim(worktrees[0], { range })), 31600);
   assert.equal((await claim(worktrees[1], { range })).status, 1);
-  assert.equal(claimedPort(await claim(worktrees[0], { range })), 26500);
+  assert.equal(claimedPort(await claim(worktrees[0], { range })), 31600);
 });
 
 // Only whole blocks inside the range: none may start below LOW or run past HIGH.
 test('a range whose ends are not multiples of ten hands out only the whole blocks inside it', async (t) => {
   const { worktrees } = makeRepository(t, 3);
-  const range = '26205-26235';
+  const range = '31305-31335';
 
   const first = claimedPort(await claim(worktrees[0], { range }));
   const second = claimedPort(await claim(worktrees[1], { range }));
   const third = await claim(worktrees[2], { range });
 
-  assert.deepEqual([first, second].sort(byNumber), [26210, 26220]);
+  assert.deepEqual([first, second].sort(byNumber), [31310, 31320]);
   assert.equal(third.status, 1, `handed out a block outside ${range}: ${third.stdout}`);
 });
 
 const HOLDERS = [
-  { label: 'IPv4 loopback', host: '127.0.0.1', range: '22500-22519' },
-  { label: 'IPv6 loopback', host: '::1', range: '22600-22619' },
-  { label: 'every interface', host: undefined, range: '22700-22719' },
+  { label: 'IPv4 loopback', host: '127.0.0.1', range: '30200-30219' },
+  { label: 'IPv6 loopback', host: '::1', range: '30300-30319' },
+  { label: 'every interface', host: undefined, range: '30400-30419' },
 ];
 
 for (const { label, host, range } of HOLDERS) {
@@ -187,8 +188,8 @@ for (const { label, host, range } of HOLDERS) {
 // The probe must cover the whole block: an off-by-one leaves its first or last port unchecked.
 // One block in the range, so the result does not depend on which block the hash tries first.
 for (const { label, offset, low } of [
-  { label: 'first', offset: 0, low: 26000 },
-  { label: 'last', offset: BLOCK_SIZE - 1, low: 26100 },
+  { label: 'first', offset: 0, low: 31100 },
+  { label: 'last', offset: BLOCK_SIZE - 1, low: 31200 },
 ]) {
   test(`a block whose ${label} port another program holds is never handed out`, async (t) => {
     const { worktrees: [worktree] } = makeRepository(t, 1);
@@ -203,20 +204,20 @@ for (const { label, offset, low } of [
 
 test('the block of a removed or deleted worktree can be claimed again', async (t) => {
   const { main, worktrees } = makeRepository(t, 3);
-  const range = '23000-23009';
-  assert.equal(claimedPort(await claim(worktrees[0], { range })), 23000);
+  const range = '30500-30509';
+  assert.equal(claimedPort(await claim(worktrees[0], { range })), 30500);
   assert.equal((await claim(worktrees[1], { range })).status, 1);
 
   git(main, 'worktree', 'remove', '--force', worktrees[0]);
-  assert.equal(claimedPort(await claim(worktrees[1], { range })), 23000);
+  assert.equal(claimedPort(await claim(worktrees[1], { range })), 30500);
 
   rmSync(worktrees[1], { recursive: true, force: true });
-  assert.equal(claimedPort(await claim(worktrees[2], { range })), 23000);
+  assert.equal(claimedPort(await claim(worktrees[2], { range })), 30500);
 });
 
 test('worktrees claiming at the same moment all get different blocks', async (t) => {
   const { worktrees } = makeRepository(t, 6);
-  const range = '23500-23579';
+  const range = '30600-30679';
 
   const ports = (await Promise.all(worktrees.map((worktree) => claim(worktree, { range })))).map(claimedPort);
 
@@ -227,10 +228,10 @@ test('worktrees claiming at the same moment all get different blocks', async (t)
 // listener, call the block busy and delete the claim the other run had already printed.
 // The race needs a sub-millisecond overlap, so several trials of several runs each.
 const SAME_WORKTREE_TRIALS = [
-  { range: '27500-27599', runs: 6 },
-  { range: '27500-27599', runs: 6 },
-  { range: '27600-27609', runs: 6 },
-  { range: '27600-27609', runs: 6 },
+  { range: '31800-31899', runs: 6 },
+  { range: '31800-31899', runs: 6 },
+  { range: '31900-31909', runs: 6 },
+  { range: '31900-31909', runs: 6 },
 ];
 
 test('runs for one worktree at the same moment all print one block, and it stays claimed', async (t) => {
@@ -247,13 +248,16 @@ test('runs for one worktree at the same moment all print one block, and it stays
   }
 });
 
-// Where a run for this worktree keeps its lock while it claims.
-const lockPath = (worktree) => {
-  const claims = join(git(worktree, 'rev-parse', '--path-format=absolute', '--git-common-dir'), 'worktree-ports');
-  const owner = createHash('sha256').update(realpathSync.native(worktree)).digest('hex').slice(0, 16);
-  mkdirSync(claims, { recursive: true });
-  return join(claims, `${owner}.lock`);
+// Where a worktree's claims and lock live, to plant the state a crashed run leaves behind.
+const claimsFolder = (worktree) => {
+  const folder = join(git(worktree, 'rev-parse', '--path-format=absolute', '--git-common-dir'), 'worktree-ports');
+  mkdirSync(folder, { recursive: true });
+  return folder;
 };
+const ownerId = (worktree) => createHash('sha256').update(realpathSync.native(worktree)).digest('hex').slice(0, 16);
+const lockPath = (worktree) => join(claimsFolder(worktree), `${ownerId(worktree)}.lock`);
+const claimPath = (worktree, base) => join(claimsFolder(worktree), `${base}-${ownerId(worktree)}`);
+const LOCK_HELD_MS = 1500;
 
 test('a lock left by a run that died does not block the worktree', async (t) => {
   const { worktrees: [deadRun, crashedEarly] } = makeRepository(t, 2);
@@ -265,17 +269,119 @@ test('a lock left by a run that died does not block the worktree', async (t) => 
   utimesSync(empty, longAgo, longAgo);
 
   const ports = [
-    claimedPort(await claim(deadRun, { range: '27700-27799' })),
-    claimedPort(await claim(crashedEarly, { range: '27700-27799' })),
+    claimedPort(await claim(deadRun, { range: '32000-32099' })),
+    claimedPort(await claim(crashedEarly, { range: '32000-32099' })),
   ];
 
   assert.notEqual(ports[0], ports[1]);
 });
 
+test('a run waits while another run for the worktree holds the lock, then prints its claim', async (t) => {
+  const { worktrees: [worktree] } = makeRepository(t, 1);
+  const lock = lockPath(worktree);
+  writeFileSync(lock, `${process.pid}\n`); // this test's own process, so the holder is alive
+
+  const pending = claim(worktree, { range: '32100-32109' });
+  const early = await Promise.race([pending.then(() => 'finished'), delay(LOCK_HELD_MS).then(() => 'waiting')]);
+  rmSync(lock);
+
+  assert.equal(early, 'waiting', 'the run ignored a lock held by a live process');
+  assert.equal(claimedPort(await pending), 32100);
+});
+
+test('a lock older than any run holds one is broken even when its pid is alive again', async (t) => {
+  const { worktrees: [worktree] } = makeRepository(t, 1);
+  const lock = lockPath(worktree);
+  writeFileSync(lock, `${process.pid}\n`);
+  const longAgo = new Date(Date.now() - 120_000);
+  utimesSync(lock, longAgo, longAgo);
+
+  assert.equal(claimedPort(await claim(worktree, { range: '32110-32119' })), 32110);
+});
+
+test('a claim a killed run left unprobed is probed again before it is printed', async (t) => {
+  const { worktrees: [busy, free] } = makeRepository(t, 2);
+  writeFileSync(claimPath(busy, 32500), `${realpathSync.native(busy)}\nprobing\n`);
+  writeFileSync(claimPath(free, 32520), `${realpathSync.native(free)}\nprobing\n`);
+  await listenOn(t, 32503, '127.0.0.1');
+
+  assert.equal(claimedPort(await claim(busy, { range: '32500-32519' })), 32510);
+  assert.equal(claimedPort(await claim(free, { range: '32520-32539' })), 32520);
+});
+
+test('a run that finds no free block leaves the worktree the block it held', async (t) => {
+  const { worktrees: [holder, worktree, other] } = makeRepository(t, 3);
+  assert.equal(claimedPort(await claim(holder, { range: '32200-32209' })), 32200);
+  assert.equal(claimedPort(await claim(worktree, { range: '32200-32219' })), 32210);
+
+  assert.equal((await claim(worktree, { range: '32200-32209' })).status, 1);
+
+  assert.equal((await claim(other, { range: '32210-32219' })).status, 1, 'the failed run released its old block');
+  assert.equal(claimedPort(await claim(worktree, { range: '32200-32219' })), 32210);
+});
+
+const commitEmpty = (path) => git(path, '-c', 'user.name=Test', '-c', 'user.email=test@example.com',
+  '-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '-m', 'init');
+
+// Layouts where `.git` in the main checkout is a file, so `git worktree list` names it by its git folder.
+const GIT_FILE_LAYOUTS = [
+  {
+    label: 'a --separate-git-dir repository',
+    range: '32300-32309',
+    build: (root) => {
+      const main = join(root, 'main');
+      git(root, 'init', '-q', '--separate-git-dir', join(root, 'repo.git'), main);
+      commitEmpty(main);
+      return main;
+    },
+  },
+  {
+    label: 'a submodule',
+    range: '32310-32319',
+    build: (root) => {
+      const library = join(root, 'library');
+      const parent = join(root, 'parent');
+      git(root, 'init', '-q', library);
+      commitEmpty(library);
+      git(root, 'init', '-q', parent);
+      commitEmpty(parent);
+      git(parent, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', library, 'library');
+      return join(parent, 'library');
+    },
+  },
+];
+
+for (const { label, range, build } of GIT_FILE_LAYOUTS) {
+  test(`the main checkout of ${label} keeps its block against its linked worktrees`, async (t) => {
+    const root = scratch(t);
+    const main = build(root);
+    const linked = join(root, 'linked');
+    git(main, 'worktree', 'add', '-q', '-b', 'linked', linked);
+    const [low] = range.split('-').map(Number);
+
+    assert.equal(claimedPort(await claim(main, { range })), low);
+    assert.equal((await claim(linked, { range })).status, 1, 'the linked worktree took the main checkout\'s block');
+    assert.equal(claimedPort(await claim(main, { range })), low);
+  });
+}
+
+test('a worktree whose path ends in a space keeps its block', {
+  skip: process.platform === 'win32' && 'Windows folder names cannot end in a space',
+}, async (t) => {
+  const { main, worktrees: [other] } = makeRepository(t, 1);
+  const trailing = join(dirname(main), 'trail ');
+  git(main, 'worktree', 'add', '-q', '-b', 'trail', trailing);
+  const range = '32600-32609';
+
+  assert.equal(claimedPort(await claim(trailing, { range })), 32600);
+  assert.equal((await claim(other, { range })).status, 1);
+  assert.equal(claimedPort(await claim(trailing, { range })), 32600);
+});
+
 test('a worktree path argument claims for that worktree from any folder', async (t) => {
   const { worktrees: [worktree] } = makeRepository(t, 1);
   const elsewhere = scratch(t);
-  const range = '24000-24099';
+  const range = '30700-30799';
 
   const forWorker = claimedPort(await claim(elsewhere, { range, args: [worktree] }));
 
@@ -285,24 +391,24 @@ test('a worktree path argument claims for that worktree from any folder', async 
 test('changing the range moves the claim into the new range', async (t) => {
   const { worktrees: [worktree] } = makeRepository(t, 1);
 
-  assert.equal(claimedPort(await claim(worktree, { range: '24200-24209' })), 24200);
-  assert.equal(claimedPort(await claim(worktree, { range: '24300-24309' })), 24300);
+  assert.equal(claimedPort(await claim(worktree, { range: '30800-30809' })), 30800);
+  assert.equal(claimedPort(await claim(worktree, { range: '30900-30909' })), 30900);
 });
 
 test('a worktree that moves to a new range frees its old block for other worktrees', async (t) => {
   const { worktrees } = makeRepository(t, 2);
-  const oldRange = '26300-26309';
+  const oldRange = '31400-31409';
 
-  assert.equal(claimedPort(await claim(worktrees[0], { range: oldRange })), 26300);
-  assert.equal(claimedPort(await claim(worktrees[0], { range: '26310-26319' })), 26310);
+  assert.equal(claimedPort(await claim(worktrees[0], { range: oldRange })), 31400);
+  assert.equal(claimedPort(await claim(worktrees[0], { range: '31410-31419' })), 31410);
 
-  assert.equal(claimedPort(await claim(worktrees[1], { range: oldRange })), 26300);
+  assert.equal(claimedPort(await claim(worktrees[1], { range: oldRange })), 31400);
 });
 
 test('claims never show up in any working tree', async (t) => {
   const { main, worktrees: [worktree] } = makeRepository(t, 1);
 
-  claimedPort(await claim(worktree, { range: '24500-24599' }));
+  claimedPort(await claim(worktree, { range: '31000-31099' }));
 
   assert.equal(git(worktree, 'status', '--porcelain', '--ignored'), '');
   assert.equal(git(main, 'status', '--porcelain', '--ignored'), '');
@@ -317,9 +423,47 @@ test('outside a git repository it exits 4 and says why', async (t) => {
 });
 
 // Exit 4 tells the agent there is no worktree to isolate; a missing git must not be mistaken for that.
+test('a git error other than "not a repository" exits 1 with git\'s reason, not 4', async (t) => {
+  const { worktrees: [worktree] } = makeRepository(t, 1);
+  const emptyConfig = join(scratch(t), 'gitconfig');
+  writeFileSync(emptyConfig, '');
+  const env = {
+    ...scriptEnv('32400-32409'),
+    GIT_TEST_ASSUME_DIFFERENT_OWNER: '1', // git's own switch for its "dubious ownership" refusal
+    GIT_CONFIG_GLOBAL: emptyConfig, // no safe.directory from the developer's config
+    GIT_CONFIG_NOSYSTEM: '1',
+  };
+
+  const result = await claim(worktree, { env });
+
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, '');
+  assert.match(result.stderr, /dubious ownership/);
+});
+
+test('a bare repository has no work tree, so it exits 4', async (t) => {
+  const bare = join(scratch(t), 'bare.git');
+  git(dirname(bare), 'init', '-q', '--bare', bare);
+
+  const result = await claim(bare);
+
+  assert.equal(result.status, 4);
+  assert.equal(result.stdout, '');
+});
+
+test('a worktree path that does not exist is a usage error, not "no worktree"', async (t) => {
+  const missing = join(scratch(t), 'not-created-yet');
+
+  const result = await claim(scratch(t), { args: [missing] });
+
+  assert.equal(result.status, 64);
+  assert.equal(result.stdout, '');
+  assert.match(result.stderr, /no such folder/);
+});
+
 test('when git cannot run it exits 1, not 4, and says so', async (t) => {
   const { worktrees: [worktree] } = makeRepository(t, 1);
-  const withoutPath = Object.fromEntries(Object.entries(scriptEnv('26600-26609'))
+  const withoutPath = Object.fromEntries(Object.entries(scriptEnv('31700-31709'))
     .filter(([key]) => key.toUpperCase() !== 'PATH'));
 
   const result = await claim(worktree, { env: { ...withoutPath, PATH: scratch(t) } });
@@ -374,6 +518,22 @@ test('development-workflow has a worktree claim its ports before anything listen
   assert.match(skill, /each worker's worktree path/i);
   assert.match(skill, /\| Start a server on its default port in a worktree \|/);
   assert.match(skill, /requires: Node >= 18 and git for the worktree port claim/);
+  assert.match(skill, /git rev-parse --git-dir[\s\S]*git rev-parse --git-common-dir/);
+  assert.match(skill, /create each worktree first/i);
+  assert.match(skill, /On exit 1, read the message/);
+  assert.match(skill, /Exit 64/);
+});
+
+test('worker prompts and scratch worktrees in the sibling skills claim ports too', () => {
+  const read = (path) => flatten(readFileSync(join(repositoryRoot, path), 'utf8'));
+  const template = read('skills/cli-coding-subagents/references/prompt-template.md');
+  const dispatch = read('skills/cli-coding-subagents/SKILL.md');
+
+  assert.match(template, /## Ports .*worktree-ports\.mjs "\$WT"/);
+  assert.match(template, /Never use a default port/);
+  assert.match(dispatch, /worktree-ports\.mjs "\$WT"` once the worktree exists/);
+  assert.match(read('skills/test-hardening/SKILL.md'), /scratch worktree[^.]*claim its ports first/);
+  assert.match(read('skills/mutation-testing/SKILL.md'), /claim the worktree's ports first/);
 });
 
 test('the README and the evals cover the port claim', () => {
@@ -385,6 +545,8 @@ test('the README and the evals cover the port claim', () => {
   assert.match(row('| [development-workflow]'), /claims its own block of ports/);
   assert.match(row('| `development-workflow` |'), /Node ≥ 18 \+ git for the worktree port claim/);
   assert.ok(portCase, 'no development-workflow eval case checks for worktree-ports.mjs');
+  assert.ok(evals.some((evaluation) => /two codex workers/.test(evaluation.prompt)
+    && evaluation.assertions.some((assertion) => /each worker/.test(assertion))), 'no eval case covers dispatched workers');
   assert.match(portCase.prompt, /worktree/i);
   assert.match(portCase.prompt, /\bport 3000\b/);
 });

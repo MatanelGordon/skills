@@ -144,6 +144,11 @@ WT=$("$SK/scripts/wt.sh" new "$SLUG")
 echo "$WT"
 ```
 
+If the worker's task starts a server or tests against one, give its worktree
+its own ports so it never meets another agent's server: run
+`node <development-workflow's folder>/scripts/worktree-ports.mjs "$WT"` once the
+worktree exists, and fill the prompt's Ports section from its output.
+
 If `wt.sh new` exits 4, the project is not a git repository: no worktree and
 no `git init` unless the user agrees. The worker runs in the project directory
 and you tell the user so; the rest of that fallback is in

@@ -2,18 +2,23 @@
 
 ## 1.25.0 — 2026-12-18
 
-- Added worktree port claims to `development-workflow`. When the work runs in a
-  git worktree, the agent first claims its own block of ten ports with
+- Added worktree port claims to `development-workflow`. In a linked git
+  worktree, the agent first claims its own block of ten ports with
   `scripts/worktree-ports.mjs`, starts every service and points every test at
   those ports only, and gives each worker it dispatches a block of its own.
   Agents in parallel worktrees of one repository no longer collide on default
   ports, and no test passes against another worktree's server. A worktree keeps
-  its block across runs, runs for one worktree take turns so they all print the
-  same block, a removed worktree frees its block, and every port is checked free
-  before it is handed out. Claims are lock-free files in the
-  repository's git folder, so no working tree shows them. The idea follows
-  Conductor's per-workspace port range, worktrunk's `hash_port` and wtdev; none
-  of them is a dependency.
+  its block across runs, and every port is checked free when the block is
+  claimed. Worktrees claim through files in the repository's git folder,
+  written and then checked for rivals, so no working tree shows them; runs for
+  one worktree take turns behind a lock file, so they all print the same block.
+  A removed worktree frees its block, and a failed run keeps the block it had.
+  The idea follows Conductor's per-workspace port range, worktrunk's
+  `hash_port` and wtdev; none of them is a dependency.
+- `cli-coding-subagents`' prompt template gains a Ports section for workers
+  whose task starts or tests a server, and `test-hardening` and
+  `mutation-testing` claim ports for scratch worktrees whose tests reach a
+  server.
 
 ## 1.24.1 — 2026-12-15
 

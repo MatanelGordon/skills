@@ -15,15 +15,18 @@
  * WORKTREE_PORT_RANGE=LOW-HIGH bounds the blocks. The default, 20000-29999,
  * sits below the range every common OS hands out for outgoing connections.
  *
- * Exit: 0 claimed · 1 no free block, or git failed · 4 not inside a git
- * repository · 64 bad usage or range
+ * Exit: 0 claimed · 1 no free block, a git or file error, or another run for
+ * the worktree is stuck (stderr says which) · 4 not inside a git work tree ·
+ * 64 bad usage, path or range
  */
 import { spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import {
-  existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync,
+  existsSync, linkSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync,
+  writeFileSync,
 } from 'node:fs';
 import { connect, createServer } from 'node:net';
+import { constants } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
@@ -34,13 +37,18 @@ const HIGHEST_PORT = 65535;
 const CLAIMS_FOLDER = 'worktree-ports';
 const OWNER_ID_LENGTH = 16;
 const CLAIM_NAME = new RegExp(`^(\\d+)-[0-9a-f]{${OWNER_ID_LENGTH}}$`);
+const HELD = 'held';
+const PROBING = 'probing';
 const CONTENDED_ATTEMPTS = 5;
 const MAX_BACKOFF_MS = 25;
 const PROBE_TIMEOUT_MS = 1000;
 const LOCK_POLL_MS = 20;
 const LOCK_WAIT_MS = 30000;
 const UNWRITTEN_LOCK_MS = 5000;
-const EXIT = Object.freeze({ FAILED: 1, NOT_A_REPOSITORY: 4, USAGE: 64 });
+const ABANDONED_LOCK_MS = 60000;
+const RELEASE_SIGNALS = Object.freeze(['SIGINT', 'SIGTERM']);
+const WINDOWS_BUSY_CODES = new Set(['EPERM', 'EACCES', 'EBUSY']);
+const EXIT = Object.freeze({ FAILED: 1, NOT_A_WORK_TREE: 4, USAGE: 64 });
 
 const USAGE = `Usage: node worktree-ports.mjs [worktree-path]
 
@@ -57,12 +65,19 @@ class ExitError extends Error {
   }
 }
 
+// Windows refuses to open a file another process is deleting or holds: wait and look again.
+const isWindowsBusy = (error) => process.platform === 'win32' && WINDOWS_BUSY_CODES.has(error.code);
+const isGone = (error) => error.code === 'ENOENT' || isWindowsBusy(error);
+const withoutNewline = (text) => text.replace(/\r?\n$/, '');
+
 const parseArguments = (args) => {
   if (args.includes('-h') || args.includes('--help')) return { isHelp: true };
   if (args.length > 1 || args.some((arg) => arg.startsWith('-'))) {
     throw new ExitError(EXIT.USAGE, `expected at most one worktree path\n${USAGE}`);
   }
-  return { isHelp: false, start: resolve(args[0] ?? process.cwd()) };
+  const start = resolve(args[0] ?? process.cwd());
+  if (!existsSync(start)) throw new ExitError(EXIT.USAGE, `no such folder: ${start}`);
+  return { isHelp: false, start };
 };
 
 /** The aligned blocks inside LOW-HIGH. Aligned, so every range shares one grid of blocks. */
@@ -85,72 +100,88 @@ const git = (cwd, args) => {
   return result;
 };
 
-const gitOutput = (cwd, args) => {
-  const result = git(cwd, args);
-  if (result.status !== 0) throw new ExitError(EXIT.FAILED, `git ${args.join(' ')} failed: ${result.stderr.trim()}`);
-  return result.stdout.trim();
-};
-
 // The native call expands Windows short names and macOS /var links, so paths from git compare equal.
 const canonical = (path) => realpathSync.native(path);
 
-const locate = (start) => {
-  const top = git(start, ['rev-parse', '--show-toplevel']);
-  if (top.status !== 0) throw new ExitError(EXIT.NOT_A_REPOSITORY, `not inside a git repository: ${start}`);
-  const root = canonical(top.stdout.trim());
-  const commonFolder = resolve(root, gitOutput(root, ['rev-parse', '--git-common-dir']));
-  return { root, folder: join(commonFolder, CLAIMS_FOLDER) };
+const isOutsideWorkTree = (stderr) => /not a git repository|must be run in a work tree/i.test(stderr);
+
+/** The work tree's root and its repository's common git folder, both canonical. Asked from the root, which every git version resolves a relative common folder against. */
+const gitLocation = (path) => {
+  const top = git(path, ['rev-parse', '--show-toplevel']);
+  if (top.status !== 0) return { error: top.stderr.trim() };
+  const root = canonical(withoutNewline(top.stdout));
+  const commonFolder = git(root, ['rev-parse', '--git-common-dir']);
+  if (commonFolder.status !== 0) return { error: commonFolder.stderr.trim() };
+  return { root, common: canonical(resolve(root, withoutNewline(commonFolder.stdout))) };
 };
 
-const liveWorktrees = (root) => new Set(
-  gitOutput(root, ['worktree', 'list', '--porcelain'])
-    .split(/\r?\n/)
-    .filter((line) => line.startsWith('worktree '))
-    .map((line) => line.slice('worktree '.length))
-    .filter((path) => existsSync(path))
-    .map(canonical),
-);
+const locate = (start) => {
+  const { root, common, error } = gitLocation(start);
+  if (error !== undefined && isOutsideWorkTree(error)) {
+    throw new ExitError(EXIT.NOT_A_WORK_TREE, `not inside a git repository's work tree: ${start}`);
+  }
+  if (error !== undefined) throw new ExitError(EXIT.FAILED, `git rev-parse failed in ${start}: ${error}`);
+  return { root, common, folder: join(common, CLAIMS_FOLDER) };
+};
 
-const ownerId = (root) => createHash('sha256').update(root).digest('hex');
-
-const readOwner = (path) => {
+/**
+ * A claim stays live while its owner is a work tree of this repository. Asked
+ * of the owner itself, because `git worktree list` names the main checkout by
+ * its git folder when `.git` is a file (submodules, --separate-git-dir). Any
+ * answer other than "gone" keeps the claim: a block lost to a stale claim costs
+ * little, a live claim judged stale hands its block to a second worktree.
+ */
+const isLiveOwner = (owner, common) => {
+  if (!existsSync(owner)) return false;
   try {
-    return readFileSync(path, 'utf8').trim();
+    const found = gitLocation(owner);
+    if (found.error !== undefined) return !isOutsideWorkTree(found.error);
+    return found.root === owner && found.common === common;
   } catch (error) {
-    if (error.code === 'ENOENT') return null;
+    if (error.code === 'ENOENT') return false; // removed while we looked
     throw error;
   }
 };
 
-/** Every claim file: `<first port>-<owner id>`, holding the owning worktree's path. */
-const readClaims = (folder) => readdirSync(folder).flatMap((name) => {
+const ownerId = (root) => createHash('sha256').update(root).digest('hex');
+
+const readText = (path) => {
+  try {
+    return readFileSync(path, 'utf8');
+  } catch (error) {
+    if (isGone(error)) return null;
+    throw error;
+  }
+};
+
+/** A claim file `<first port>-<owner id>` holds the owner's path, then `probing` or `held`. */
+const readClaim = (folder, name) => {
   const match = CLAIM_NAME.exec(name);
-  const owner = match ? readOwner(join(folder, name)) : null;
-  return owner ? [{ name, base: Number(match[1]), owner }] : [];
-});
+  const text = match ? readText(join(folder, name)) : null;
+  if (!text) return [];
+  const [owner, state] = text.split('\n');
+  return owner ? [{ name, base: Number(match[1]), owner, isHeld: state === HELD }] : [];
+};
+
+const readClaims = (folder) => readdirSync(folder).flatMap((name) => readClaim(folder, name));
 
 const removeClaim = (folder, name) => rmSync(join(folder, name), { force: true });
 
 // Written whole, then renamed into place, so a reader never sees a half-written claim.
-const writeClaim = (folder, base, root) => {
+const writeClaim = (folder, base, root, state) => {
   const temporary = join(folder, `.tmp-${randomBytes(8).toString('hex')}`);
   const name = `${base}-${ownerId(root).slice(0, OWNER_ID_LENGTH)}`;
-  writeFileSync(temporary, `${root}\n`);
+  writeFileSync(temporary, `${root}\n${state}\n`);
   renameSync(temporary, join(folder, name));
   return name;
 };
 
-/**
- * Other worktrees' claims on a block. The worktree list is read after the
- * claims, and a worktree exists before it can claim, so a claim whose worktree
- * is missing from that list is stale: it is removed and does not count.
- */
-const rivalClaims = (folder, base, root) => {
+/** Other worktrees' live claims on a block. Claims whose worktree is gone are removed. */
+const rivalClaims = ({ root, common, folder }, base) => {
   const others = readClaims(folder).filter((claim) => claim.base === base && claim.owner !== root);
-  if (others.length === 0) return [];
-  const live = liveWorktrees(root);
-  others.filter((claim) => !live.has(claim.owner)).forEach((claim) => removeClaim(folder, claim.name));
-  return others.filter((claim) => live.has(claim.owner));
+  const liveness = others.map((claim) => ({ claim, isLive: isLiveOwner(claim.owner, common) }));
+  liveness.filter(({ isLive }) => !isLive).forEach(({ claim }) => removeClaim(folder, claim.name));
+  return liveness.filter(({ isLive }) => isLive).map(({ claim }) => claim);
 };
 
 const answersOn = (host, port) => new Promise((resolvePromise) => {
@@ -183,16 +214,21 @@ const isBlockFree = async (base) => (
 ).every(Boolean);
 
 /**
- * Lock-free claim: write ours, then look. A claimant that sees a rival backs off,
- * so two claims on one block never both stand. Two that back off at once retry
- * after a random pause, which breaks the tie.
+ * Lock-free between worktrees: write a `probing` claim, then look. A claimant
+ * that sees a rival backs off, so two claims on one block never both stand.
+ * Two that back off at once retry after a random pause, which breaks the tie.
+ * The claim turns `held` only once every port has been probed free.
  */
-const tryBlock = async (folder, base, root) => {
+const tryBlock = async (location, base) => {
+  const { root, folder } = location;
   for (let attempt = 0; attempt < CONTENDED_ATTEMPTS; attempt += 1) {
-    if (rivalClaims(folder, base, root).length > 0) return false;
-    const name = writeClaim(folder, base, root);
-    if (rivalClaims(folder, base, root).length === 0) {
-      if (await isBlockFree(base)) return true;
+    if (rivalClaims(location, base).length > 0) return false;
+    const name = writeClaim(folder, base, root, PROBING);
+    if (rivalClaims(location, base).length === 0) {
+      if (await isBlockFree(base)) {
+        writeClaim(folder, base, root, HELD);
+        return true;
+      }
       removeClaim(folder, name);
       return false;
     }
@@ -208,16 +244,39 @@ const candidateOrder = (bases, root) => {
   return bases.map((_, index) => bases[(start + index) % bases.length]);
 };
 
-const claimBlock = async ({ root, folder }, range) => {
-  const own = readClaims(folder).filter((claim) => claim.owner === root);
-  const kept = own.find((claim) => range.bases.includes(claim.base));
-  if (kept) return kept.base;
-  own.forEach((claim) => removeClaim(folder, claim.name));
-  for (const base of candidateOrder(range.bases, root)) {
-    if (await tryBlock(folder, base, root)) return base;
+/**
+ * The worktree's own block in this range. A `probing` claim was left by a run
+ * that died before it finished probing, so it is probed again before it counts.
+ */
+const keptBlock = async ({ root, folder }, ownInRange) => {
+  for (const claim of ownInRange) {
+    if (claim.isHeld) return claim.base;
+    if (await isBlockFree(claim.base)) {
+      writeClaim(folder, claim.base, root, HELD);
+      return claim.base;
+    }
+    removeClaim(folder, claim.name);
+  }
+  return null;
+};
+
+const newBlock = async (location, range) => {
+  for (const base of candidateOrder(range.bases, location.root)) {
+    if (await tryBlock(location, base)) return base;
   }
   throw new ExitError(EXIT.FAILED, `no free block of ${BLOCK_SIZE} ports in ${range.text}: other worktrees`
     + ' hold them or other programs use them. Set WORKTREE_PORT_RANGE to a wider range.');
+};
+
+// Older claims of this worktree are released only once a block is in hand, so a
+// failed run leaves the worktree holding what it held.
+const claimBlock = async (location, range) => {
+  const { root, folder } = location;
+  const own = readClaims(folder).filter((claim) => claim.owner === root);
+  const ownInRange = own.filter((claim) => range.bases.includes(claim.base));
+  const base = (await keptBlock(location, ownInRange)) ?? (await newBlock(location, range));
+  own.filter((claim) => claim.base !== base).forEach((claim) => removeClaim(folder, claim.name));
+  return base;
 };
 
 const isRunning = (pid) => {
@@ -229,17 +288,43 @@ const isRunning = (pid) => {
   }
 };
 
-// Left by a run that died while holding it. A lock with no pid yet is one being
-// written, unless it has stayed that way too long to be anything but a crash.
+/**
+ * Left by a run that died holding it: its process is gone, or it is older than
+ * any run holds a lock (a reused pid), or it names this very process (a reused
+ * pid again: this run has not taken it). A lock with no pid yet is one being
+ * written, unless it has stayed that way too long to be anything but a crash.
+ */
 const isAbandonedLock = (lock) => {
   try {
+    const age = Date.now() - statSync(lock).mtimeMs;
     const pid = Number.parseInt(readFileSync(lock, 'utf8'), 10);
-    if (pid > 0) return !isRunning(pid);
-    return Date.now() - statSync(lock).mtimeMs > UNWRITTEN_LOCK_MS;
+    if (age > ABANDONED_LOCK_MS) return true;
+    if (!(pid > 0)) return age > UNWRITTEN_LOCK_MS;
+    return pid === process.pid || !isRunning(pid);
   } catch (error) {
-    if (error.code === 'ENOENT') return false; // released while we looked
+    if (isGone(error)) return false; // released, or busy, while we looked
     throw error;
   }
+};
+
+// Moved aside, not deleted: only one run can move a given file, and a run that
+// moved a lock another run had just taken puts it back.
+const breakLock = (lock) => {
+  const moved = `${lock}.${randomBytes(6).toString('hex')}`;
+  try {
+    renameSync(lock, moved);
+  } catch (error) {
+    if (isGone(error)) return;
+    throw error;
+  }
+  if (!isAbandonedLock(moved)) {
+    try {
+      linkSync(moved, lock);
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+    }
+  }
+  rmSync(moved, { force: true });
 };
 
 const tryLock = (lock) => {
@@ -247,10 +332,19 @@ const tryLock = (lock) => {
     writeFileSync(lock, `${process.pid}\n`, { flag: 'wx' });
     return true;
   } catch (error) {
-    if (error.code === 'EEXIST') return false;
+    if (error.code === 'EEXIST' || isWindowsBusy(error)) return false;
     throw error;
   }
 };
+
+const releaseOnSignals = (lock) => RELEASE_SIGNALS.map((signal) => {
+  const release = () => {
+    rmSync(lock, { force: true });
+    process.exit(128 + constants.signals[signal]);
+  };
+  process.once(signal, release);
+  return () => process.removeListener(signal, release);
+});
 
 /**
  * Runs for one worktree take turns; other worktrees never wait on it. Two runs
@@ -264,16 +358,18 @@ const withWorktreeLock = async ({ root, folder }, action) => {
   const deadline = Date.now() + LOCK_WAIT_MS;
   while (!tryLock(lock)) {
     if (isAbandonedLock(lock)) {
-      rmSync(lock, { force: true });
+      breakLock(lock);
     } else if (Date.now() > deadline) {
       throw new ExitError(EXIT.FAILED, `another run for this worktree still holds ${lock}; if none is running, delete that file`);
     } else {
       await sleep(LOCK_POLL_MS);
     }
   }
+  const unsubscribe = releaseOnSignals(lock);
   try {
     return await action();
   } finally {
+    unsubscribe.forEach((remove) => remove());
     rmSync(lock, { force: true });
   }
 };

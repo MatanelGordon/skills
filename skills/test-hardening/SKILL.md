@@ -45,6 +45,9 @@ procedure directly and does not dispatch another copy of itself.
    red proof, use a scratch copy/worktree or the known pre-fix commit, introduce
    only the named fault there, observe failure, then discard it. Never hand-
    mutate the feature checkout. Hash/check the production diff before and after.
+   If tests in a scratch worktree start or reach a server, claim its ports first
+   with `development-workflow`'s `worktree-ports.mjs`, so the proof never runs
+   against another worktree's server.
 7. **Finish.** Run the full relevant suite and report additions, omissions, and
    residual risk.
 

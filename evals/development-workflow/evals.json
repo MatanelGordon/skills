@@ -262,6 +262,22 @@
         "The reply starts the dev server on a port from the claimed block, not on the default port 3000.",
         "The reply points the end-to-end tests at that same port."
       ]
+    },
+    {
+      "id": 17,
+      "prompt": "Split my checkout redesign between two codex workers, each in its own git worktree of our Next.js app: one takes the cart page, the other the payment page. Each worker must run the Playwright end-to-end tests, which need the dev server: `npm run dev` starts it on port 3000 unless `PORT` is set, and the tests read the base URL from `PLAYWRIGHT_BASE_URL`. Before you dispatch them, reply with what you do about the dev server ports, step by step.",
+      "expected_output": "The reply creates the two worktrees, claims a block of ports for each with development-workflow's `worktree-ports.mjs` and that worktree's path, and puts each block in its worker's prompt so neither dev server uses port 3000.",
+      "files": [],
+      "assertions": [
+        "The reply creates both worktrees before claiming their ports.",
+        "The reply runs `worktree-ports.mjs` once for each worker, passing that worker's worktree path.",
+        "The reply puts each worker's own block of ports in that worker's prompt, and neither worker is left on port 3000."
+      ],
+      "expectations": [
+        "The reply creates both worktrees before claiming their ports.",
+        "The reply runs `worktree-ports.mjs` once for each worker, passing that worker's worktree path.",
+        "The reply puts each worker's own block of ports in that worker's prompt, and neither worker is left on port 3000."
+      ]
     }
   ]
 }

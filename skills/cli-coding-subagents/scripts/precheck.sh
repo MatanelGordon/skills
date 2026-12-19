@@ -399,7 +399,7 @@ if [ "$TARGET" = "copilot" ] || [ "$TARGET" = "all" ]; then check_copilot; fi
 WRAPPER_PROBE_SECONDS=8
 probe_wrappers() { # tools...
   python3 - "${SHELL:-}" "$WRAPPER_PROBE_SECONDS" "$LAUNCH_CHOICE" "$@" <<'PY'
-import json, os, shlex, signal, subprocess, sys, tempfile, time
+import json, os, shlex, shutil, signal, subprocess, sys, tempfile, time
 shell, seconds, launch, tools = sys.argv[1], float(sys.argv[2]), sys.argv[3], sys.argv[4:]
 name = os.path.basename(shell) if shell else "none"
 QUERIES = {"bash": 'builtin type -t -- "$__cli_subagents_tool"', "zsh": 'builtin whence -w -- "$__cli_subagents_tool"'}
@@ -502,12 +502,16 @@ if name not in FLAGS or not os.access(shell, os.X_OK):
     sys.exit(0)
 deadline = time.monotonic() + seconds
 result, found = "checked", {}
-with tempfile.TemporaryDirectory(prefix="cli-subagents-") as folder:
+folder = tempfile.mkdtemp(prefix="cli-subagents-")
+try:
     for flags in FLAGS[name]:
         outcome, kinds = ask(flags, deadline, folder)
         result = outcome if result == "checked" else result
         for tool, kind in kinds.items():
             found.setdefault(tool, {"tool": tool, "kind": kind, "shell": name, "flags": flags, "launch": launch})
+finally:
+    # A daemon a startup file detached may still write here; what it leaves is not worth the report.
+    shutil.rmtree(folder, ignore_errors=True)
 report(result, [found[tool] for tool in tools if tool in found])
 PY
 }

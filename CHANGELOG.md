@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.26.1 — 2026-12-19
+
+- `cli-coding-subagents`' wrapper check keeps its report when a daemon that a
+  startup file detaches keeps writing into the check's temporary folder: the
+  folder's removal can no longer fail the check, which used to fall back to
+  `NOT CHECKED`. A new test pins that startup files never write into the
+  project. The `pgrep` that tells whether a wrapped codex run has stopped no
+  longer matches a worktree whose name starts with this one's.
+
 ## 1.26.0 — 2026-12-18
 
 - `cli-coding-subagents`' pre-flight now asks the user's own shell (bash or
@@ -13,15 +22,14 @@
   path is part of the question, so nothing its startup files print, set
   (zsh's CLOBBER off, as Prezto sets it) or leave running can bury, misdirect
   or delay it, and every process left in the check's session is stopped
-  afterwards. A shell
-  other than bash or zsh tells the agent to ask the user. Every dispatch line now
-  starts with `command codex`, so a wrapper loaded into the agent's own shell
-  never catches a worker by accident, and pre-flight's own calls skip wrappers
-  too. `references/invocation.md` shows the launch through the wrapper and
-  says resumes always launch directly; the worker's status file gains a
-  `QUESTION:` line, since a wrapper can swallow the final report. `--json`
-  lists wrappers under `wrappers` and `wrapper_check`; the exit code is
-  unchanged.
+  afterwards. A shell other than bash or zsh tells the agent to ask the user.
+  Every dispatch line now starts with `command codex`, so a wrapper loaded into
+  the agent's own shell never catches a worker by accident, and pre-flight's
+  own calls skip wrappers too. `references/invocation.md` shows the launch
+  through the wrapper and says resumes always launch directly; the worker's
+  status file gains a `QUESTION:` line, since a wrapper can swallow the final
+  report. `--json` lists wrappers under `wrappers` and `wrapper_check`; the
+  exit code is unchanged.
 
 ## 1.25.1 — 2026-12-18
 

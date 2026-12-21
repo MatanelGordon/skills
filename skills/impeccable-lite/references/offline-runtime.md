@@ -43,7 +43,8 @@ node tools/browser-capture/launcher.mjs doctor
 
 The launcher finds the lowest compatible local LTS without changing the
 machine's default. Impeccable accepts an absolute `BROWSER_CAPTURE_CLI` only
-after a JSON identity/availability handshake, otherwise uses a launcher only
+after a JSON identity/availability handshake, which checks the same `--browser`
+the capture will use, otherwise uses a launcher only
 when its containing checkout identifies itself as `@matanelgordon/skills`.
 It never executes a generic `browser-capture` from PATH or an unverified sibling
 file. A copied install falls back to its bundled built-ins capture transport.

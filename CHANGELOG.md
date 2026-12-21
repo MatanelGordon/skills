@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.26.3 — 2026-12-21
+
+- `impeccable-lite capture --browser <path>` now works when the browser is
+  outside browser-capture's fixed search paths. The doctor check that runs
+  before each capture was not given `--browser`, so it reported no browser and
+  the capture never started; it now checks the same browser the capture uses.
+
 ## 1.26.2 — 2026-12-21
 
 - README: record `in-your-own-words` from PSTACK (cursor/plugins, MIT, Lauren

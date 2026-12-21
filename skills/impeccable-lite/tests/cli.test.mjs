@@ -183,6 +183,48 @@ test('missing capture companion fails capture but leaves standalone audit availa
   assert.match(captured.stderr, /BROWSER_CAPTURE_CLI does not exist/i);
 });
 
+// A browser-capture stand-in that logs each call and, like the real one with a
+// browser outside its fixed paths, finds a browser only when given --browser.
+const fakeCaptureSource = `
+import { appendFileSync } from 'node:fs';
+const args = process.argv.slice(2);
+appendFileSync(process.env.FAKE_CAPTURE_LOG, JSON.stringify(args) + '\\n');
+const at = args.indexOf('--browser');
+const browser = at === -1 ? null : args[at + 1];
+const identity = { producer: 'browser-capture', schemaVersion: 1 };
+const report = args[0] !== 'doctor'
+  ? { ...identity, ok: true, browser }
+  : browser
+    ? { ...identity, captureAvailable: true, browser }
+    : { ...identity, captureAvailable: false, captureError: 'No browser found at the fixed paths.' };
+process.stdout.write(JSON.stringify(report));
+`;
+
+test('capture passes --browser to the doctor check it runs first', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'impeccable-lite-cli-browser-handshake-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeFile(join(root, 'index.html'), pageHtml, 'utf8');
+  await writeFile(join(root, 'fake-capture.mjs'), fakeCaptureSource, 'utf8');
+  const log = join(root, 'calls.jsonl');
+  const env = { ...process.env, BROWSER_CAPTURE_CLI: join(root, 'fake-capture.mjs'), FAKE_CAPTURE_LOG: log };
+  const invoke = (args) => spawnSync(process.execPath, [cli, ...args], { cwd: root, env, encoding: 'utf8' });
+  const browser = join(root, 'custom-browser');
+  const calls = async () => (await readFile(log, 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
+
+  const captured = invoke(['capture', '--entry', 'index.html', '--browser', browser]);
+  assert.equal(captured.status, 0, captured.stderr);
+  assert.equal(JSON.parse(captured.stdout).browser, browser);
+  const [doctor, capture] = await calls();
+  assert.deepEqual(doctor, ['doctor', '--json', '--browser', browser]);
+  assert.deepEqual(capture.slice(-2), ['--browser', browser]);
+
+  await rm(log);
+  const unnamed = invoke(['capture', '--entry', 'index.html']);
+  assert.notEqual(unnamed.status, 0);
+  assert.match(unnamed.stderr, /No browser found at the fixed paths/);
+  assert.deepEqual(await calls(), [['doctor', '--json']]);
+});
+
 test('symlinked Impeccable entry point executes instead of silently succeeding', async (t) => {
   const temporary = await mkdtemp(join(tmpdir(), 'impeccable-lite-symlink-'));
   t.after(() => rm(temporary, { recursive: true, force: true }));

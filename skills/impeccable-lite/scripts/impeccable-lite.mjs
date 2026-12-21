@@ -725,11 +725,14 @@ const parseCaptureJson = (stdout, label) => {
   return report;
 };
 
-const invokeBrowserCapture = async (args) => {
+// The doctor check before a capture must look for the browser the capture will
+// use, or a browser outside browser-capture's fixed paths is never found.
+const invokeBrowserCapture = async (args, { browserPath } = {}) => {
   const invocation = await browserCaptureInvocation();
   if (!invocation) return null;
   if (args[0] !== 'doctor') {
-    const handshake = await invokeCaptureProcess(invocation, ['doctor', '--json']);
+    const browserArgs = browserPath ? ['--browser', browserPath] : [];
+    const handshake = await invokeCaptureProcess(invocation, ['doctor', '--json', ...browserArgs]);
     if (handshake.signal || handshake.status !== 0) {
       throw new Error(handshake.stderr.trim() || 'browser-capture doctor reported that capture is unavailable.');
     }
@@ -765,7 +768,7 @@ const runCapture = async (options) => {
   ];
   const browserPath = options.one('browser');
   if (browserPath) args.push('--browser', browserPath);
-  const result = await invokeBrowserCapture(args);
+  const result = await invokeBrowserCapture(args, { browserPath });
   if (!result) {
     const report = await fallbackCapture({ context, entry, outDir, browserPath });
     process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);

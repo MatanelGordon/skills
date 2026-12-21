@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.26.2 — 2026-12-21
+
+- README: record `in-your-own-words` from PSTACK (cursor/plugins, MIT, Lauren
+  Tan), now installed as independent copies for Claude Code, Codex and Copilot,
+  pinned to `6e5454d` with attribution. You run it as `/in-your-own-words`; it
+  restates your goals and the problem you are solving. The Codex copy adds
+  `agents/openai.yaml` so Codex never runs it on its own. Nothing is vendored.
+
 ## 1.26.1 — 2026-12-19
 
 - `cli-coding-subagents`' wrapper check keeps its report when a daemon that a

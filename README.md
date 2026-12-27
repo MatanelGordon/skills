@@ -1,6 +1,6 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-dark.svg">
-  <img src="assets/readme/hero-light.svg" width="100%" alt="Skills: one source of truth for 25 Agent Skills and 2 subagents, linked into Claude Code, OpenAI Codex, GitHub Copilot and Tabnine.">
+  <img src="assets/readme/hero-light.svg" width="100%" alt="Skills: one source of truth for 26 Agent Skills and 2 subagents, linked into Claude Code, OpenAI Codex, GitHub Copilot and Tabnine.">
 </picture>
 
 One repository for the skills I want every coding agent to share. A skill is an
@@ -11,7 +11,7 @@ Three things make the setup work:
 
 - **One source of truth.** Update a skill here once; every symlinked agent sees
   the change immediately.
-- **Native everywhere.** The same 25 skills serve Claude Code, OpenAI Codex,
+- **Native everywhere.** The same 26 skills serve Claude Code, OpenAI Codex,
   GitHub Copilot, Tabnine, and tools that follow the shared `.agents` convention.
 - **Safe to own.** The installer detects conflicts before replacing anything,
   validation runs across operating systems, and external work stays attributed.
@@ -105,7 +105,7 @@ Claude Code and Codex pick skills up on the next session.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/install-flow-dark.svg">
-  <img src="assets/readme/install-flow-light.svg" width="880" alt="Diagram: one clone of this repository, with 25 skills and 2 agents, feeds install/index.mjs, which symlinks or copies them into five skill directories: Claude Code (~/.claude/skills/), OpenAI Codex (~/.codex/skills/), GitHub Copilot (~/.copilot/skills/), Tabnine (~/.tabnine/agent/skills/) and the shared ~/.agents/skills/.">
+  <img src="assets/readme/install-flow-light.svg" width="880" alt="Diagram: one clone of this repository, with 26 skills and 2 agents, feeds install/index.mjs, which symlinks or copies them into five skill directories: Claude Code (~/.claude/skills/), OpenAI Codex (~/.codex/skills/), GitHub Copilot (~/.copilot/skills/), Tabnine (~/.tabnine/agent/skills/) and the shared ~/.agents/skills/.">
 </picture>
 
 | Agent | Where the installer puts skills | Always-on `get-the-job-done` harness |
@@ -294,6 +294,7 @@ cross-model review is actually possible.
 | [functional-typescript](skills/functional-typescript/SKILL.md) | Discriminated unions, `Result` over thrown exceptions, zod on both sides of every JSON boundary. |
 | [functional-csharp](skills/functional-csharp/SKILL.md) | Records, sealed-record unions, railway-oriented error handling. |
 | [functional-python](skills/functional-python/SKILL.md) | Frozen dataclasses, tagged unions with exhaustive `match`, `Result` over raising. |
+| [functional-go](skills/functional-go/SKILL.md) | Sealed interfaces checked by `gochecksumtype`, typed errors over `nil, nil`, parse-at-the-boundary types, `now` passed in. No `Result[T]`: `(T, error)` already is one. Pairs with spf13's `go` skill (below) for idioms and version floors. |
 
 ### Interfaces
 
@@ -499,6 +500,7 @@ fine from upstream.
 | [cursor/plugins — PSTACK](https://github.com/cursor/plugins/tree/main/pstack) (MIT, Lauren Tan) | A broad Cursor-first engineering catalog. Its audited `0.15.44` release had 58 skill descriptions and a router whose TDD/dispatch policy conflicts with this repository's canonical workflow, so the catalog is not installed. One skill is: `in-your-own-words`, which you run as `/in-your-own-words` to have the agent restate your goals and the problem you are solving. Independent copies for Claude Code, Codex and Copilot are pinned to `6e5454d` (`0.15.51`) with attribution; the Codex copy adds `agents/openai.yaml` so Codex never runs it on its own. `mutation-testing` pins seven narrow principles, carries attribution, and has an opt-in/scheduled check that compares those blobs with upstream `main`; no PSTACK skill or runtime is vendored. |
 | [github/awesome-copilot](https://github.com/github/awesome-copilot) (MIT, GitHub) | 29 independent Copilot copies: `acquire-codebase-knowledge`, `batch-files`, `context-map`, `conventional-branch`, `conventional-commit`, `csharp-async`, `csharp-docs`, `csharp-xunit`, `dotnet-best-practices`, `dotnet-design-pattern-review`, `doublecheck`, `draw-io-diagram-generator`, `drawio`, `first-ask`, `mini-context-graph`, `nuget-manager`, `postgresql-code-review`, `postgresql-optimization`, `prd`, `premium-frontend-ui`, `prompt-optimizer`, `react-audit-grep-patterns`, `react-container-presentation-component`, `react18-batching-patterns`, `react18-dep-compatibility`, `react18-lifecycle-patterns`, `refactor`, `sql-code-review`, and `sql-optimization`. Each attribution pins the tree SHA retained by `gh skills install`; these copies do not auto-update. |
 | [skovalik/perception-first-design](https://github.com/skovalik/perception-first-design) (CC BY-SA 4.0, Stefan Kovalik / Aurochs) | Psychology-backed five-layer design methodology. `impeccable-lite` contains a bounded attributed adaptation pinned to `1704ff6`; the upstream skill itself is not vendored or installed. Install upstream separately only if you want its broad communication-task trigger, corpus, mandatory learning logs, and repeat-loop workflow. Its share-alike license and trademark notice apply to adaptations. |
+| [spf13/go-skills](https://github.com/spf13/go-skills) (Apache-2.0, Steve Francia) | `go`: idiomatic Go through 1.27 (flat domain packages, consumer-side interfaces, errgroup, version gating against the `go.mod` floor). `functional-go` builds on it. Independent copies for Claude Code, Codex and Copilot are pinned to `050ab39` (`go` 1.1.0) with the Apache license and attribution; `SKILL.md` and `references/` are byte-identical, the `.claude-plugin/` manifest is left out. Its description points to sibling skills (`cobra-viper`, `go-release`, `go-spec-reviewer`, `wails`, `fileflow-pathologize`) that are not installed. [samber/cc-skills-golang](https://github.com/samber/cc-skills-golang) (MIT) was compared and not installed: 47 cross-referencing skills, several built around the author's own libraries. |
 | [obra/superpowers](https://github.com/obra/superpowers) | The most-adopted skills framework. Its `writing-plans` shaped `deep-plan`. |
 | [mattpocock/skills](https://github.com/mattpocock/skills) (MIT, Matt Pocock) | Engineering workflow; his ADR format seeded `adr`. Twelve independent Copilot copies are installed: `codebase-design`, `domain-modeling`, `grill-me`, `grill-with-docs`, `grilling`, `handoff`, `improve-codebase-architecture`, `setup-matt-pocock-skills`, `tdd`, `teach`, `to-prd`, and `triage`. Their exact revisions were not preserved. |
 | Local Copilot skill | `git-guardrails-copilot` has no discoverable external upstream or separate license declaration. Its attribution records that limitation instead of inventing provenance. |

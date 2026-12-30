@@ -143,11 +143,12 @@ the skill missing, or the agent is not installed, a fresh worker follows the
 skill. A host without subagents runs the same protocol after a context reset
 and reports that independent eyes were unavailable.
 
-Integrate green additions and record the frozen green commit. Check the report
-yourself rather than trusting it. Take the production snapshot from
-`test-hardening` step 6 before you dispatch and again after the worker returns:
-the output must be identical, so no non-test path changed. Then confirm that no
-existing test was removed or weakened and that the suite is green.
+Check the worker's report yourself rather than trusting it, in this order:
+take the production snapshot defined in `test-hardening` and keep its `HEAD`,
+dispatch, take it again, and require identical output, so no non-test path
+changed and nothing was committed. Then confirm that no existing test was
+removed or weakened and that the suite is green. Only then integrate the
+additions and record the frozen green commit.
 
 ## Pull-request review mode — opt-in
 
@@ -290,18 +291,26 @@ checks the output:
 
 | The output is | Effort |
 |---|---|
-| The gate itself: a plan, a review verdict, a "safe to delete" call, whether a mutant is equivalent | `high` at least, and never below your session's level; `xhigh` for a plan |
+| The gate itself: a plan, a review verdict, a "safe to delete" call, whether a mutant is equivalent | `high` at least and your session's level if that is higher; `xhigh` for a plan |
 | Production code or tests that others will rely on | `high` at least |
 | Checked by a command or by a later gate: a search fan-out for prior art, wiring a changelog entry, CI polling | May drop to `medium` or `low` |
 
 Where another skill names the effort for its own work, that wins when it is
 higher, and this table never lowers it: `deep-plan` needs `xhigh`, and
 `cli-coding-subagents` gives every CLI worker `high` or `xhigh`, docs and wiring
-included, and again when a worker is resumed. This table decides what those
-leave open, mostly Claude subagents. When two rows fit, take the higher. A
+included, and again when a codex worker is resumed. This table decides what
+those leave open, mostly Claude subagents. When two rows fit, take the higher. A
 saving that nothing measured does not justify going below the floor, because a
-missed defect shows nowhere. `CLAUDE_CODE_EFFORT_LEVEL`, when set, overrides a
-subagent's own effort. The `test-hardener` agent is defined at `high`.
+missed defect shows nowhere.
+
+A subagent's `effort` field replaces the session's level in both directions: it
+is a default, not a floor, and a subagent without one inherits the session.
+When its effective level is below the floor for its output (or, for a gate,
+below your session's level), pass `effort` in the spawn call, which overrides
+the field. `plan-reviewer` and `code-archaeologist` set none.
+`CLAUDE_CODE_EFFORT_LEVEL`, when set, overrides both, and Claude Code runs a
+level the model does not support at the nearest lower one. `test-hardener` is
+defined at `high`.
 
 ## Anti-patterns
 

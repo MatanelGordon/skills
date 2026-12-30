@@ -48,14 +48,9 @@ procedure directly and does not dispatch another copy of itself.
 6. **Prove the addition.** Run it green on the correct implementation. For a
    red proof, use a scratch copy/worktree or the known pre-fix commit, introduce
    only the named fault there, observe failure, then discard it. Never hand-
-   mutate the feature checkout. Snapshot production before the first edit and
-   after the last, with the same three commands, and require identical output.
-   `<tests>` is every test and fixture path, one `':!path'` each:
-   `git status --porcelain --untracked-files=all -- . ':!<tests>'`,
-   `git diff HEAD -- . ':!<tests>' | sha256sum`, and
-   `git ls-files -o --exclude-standard -z -- . ':!<tests>' | xargs -0 -r sha256sum`.
-   A cache or build output the tests write into the tree, which git does not
-   ignore, is excluded by name too and named in the report.
+   mutate the feature checkout. Take the [production snapshot](#production-snapshot)
+   before the first edit and after the last, and do not commit, stash, reset or
+   switch branches: the parent integrates.
    If tests in a scratch worktree start or reach a server, claim its ports first
    with `development-workflow`'s `worktree-ports.mjs` (in that skill's
    `scripts/`), start servers on that block and point the tests at it, so the
@@ -63,7 +58,7 @@ procedure directly and does not dispatch another copy of itself.
    Without that skill, say the proof's ports were not isolated.
 7. **Finish.** Run the full relevant suite and report additions, omissions, and
    residual risk. Run each added test several times in a row too: five when
-   that is cheap, fewer when the suite is slow, saying how many. A test that
+   that is cheap, never fewer than two, saying how many. A test that
    fails or varies is flaky (it depends on time, order, or shared state: fix it
    or omit it) or has found a race in production (return it as a production
    defect with the failing runs). Where the repository already configures a
@@ -71,6 +66,26 @@ procedure directly and does not dispatch another copy of itself.
 
 Stop when every applicable risk is covered, deliberately omitted with a reason,
 or returned as a production defect. Do not keep generating tests for coverage.
+
+## Production snapshot
+
+Run these at the repository root before the first edit and after the last. All
+four must exit 0 and print the same output both times. `<tests>` is one
+`':!pattern'` per test or fixture location, written as a directory or a glob so
+that files you add are covered (`':!tests/'`, `':!*_test.go'`). It never covers
+a runner configuration or a tracked build artifact.
+
+```bash
+git rev-parse HEAD
+git status --porcelain --untracked-files=all -- . ':!<tests>'
+git diff HEAD -- . ':!<tests>' | git hash-object --stdin
+git ls-files -o --exclude-standard -- . ':!<tests>' | git hash-object --stdin-paths
+```
+
+A cache or build output that the tests write into the tree, untracked and not
+ignored, is excluded by name too and named in the report. The first command
+pins the commit: the parent records `HEAD` before dispatch and rejects any
+other.
 
 ## Production defects
 
@@ -99,10 +114,10 @@ BASELINE: command and result
 BEHAVIOR MAP: behavior → lens → existing proof or gap
 ADDED: test path → observable failure
 PROOF: scratch/pre-fix red evidence → clean green evidence
-PRODUCTION HASH/DIFF CHECK:
+PRODUCTION HASH/DIFF CHECK: the excluded paths and named caches, and both snapshots' output
 PRODUCTION BUGS: failing handoffs, if any
 OMITTED: case → reason → residual risk
-FINAL: relevant suite command and result; repeat runs of the additions and what they showed
+FINAL: relevant suite command and result; repeat runs of the additions and what they showed; coverage change, and any tool that could not run
 ```
 
 ## Do not use

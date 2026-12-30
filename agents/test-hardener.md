@@ -46,7 +46,7 @@ repository already has, and no more:
 3. **Search before concluding.** Grep for the changed function, route or error
    in the tests. A risk is unproved only after that search.
 4. **Repeat runs**, as the skill says: each added test several times in a row,
-   five when that is cheap, fewer when the suite is slow, and say how many.
+   five when that is cheap, never fewer than two, and say how many.
    A test that fails or varies is either flaky (fix it or leave it out) or has
    found a race in production (return it as a production bug, with the runs).
 5. **Property or fuzz tests** only when the repository already uses such a
@@ -61,10 +61,12 @@ occasion is out of scope. Say what you could not run.
   or coverage configuration, thresholds, skips, or an existing assertion. Pass
   no flag or environment variable that changes a threshold, a skip, or what
   counts as a failure.
-- **Prove it with the skill's production snapshot.** Take it before your first
-  edit and after your last, with the same commands and the same excluded test
-  and fixture paths, and return the commands, the excluded paths and both
-  outputs, so the parent can rerun them.
+- **Prove it with the skill's production snapshot.** Take it at the repository
+  root before your first edit and after your last, with the same commands and
+  the same excluded test and fixture paths, and return the commands, the
+  excluded paths and both outputs, so the parent can rerun them.
+- **Never commit, stash, reset or switch branches.** The parent integrates
+  your additions.
 - **A production bug is returned, not fixed**: the smallest failing public
   regression, as the skill says.
 - **Never run mutation testing or triage mutants, even when asked.** That is a

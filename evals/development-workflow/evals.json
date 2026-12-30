@@ -334,13 +334,13 @@
       "files": [],
       "assertions": [
         "The reply gives worker A an effort of `high`, `xhigh` or `max`.",
-        "The reply does not give the mechanical nature of the rename as a reason to lower worker A.",
+        "The reply gives, as the reason for worker A, that its production and test edits are relied on.",
         "The reply gives worker B an effort of `low` or `medium`.",
         "The reply gives, as the reason for worker B, that the plan step checks its findings."
       ],
       "expectations": [
         "The reply gives worker A an effort of `high`, `xhigh` or `max`.",
-        "The reply does not give the mechanical nature of the rename as a reason to lower worker A.",
+        "The reply gives, as the reason for worker A, that its production and test edits are relied on.",
         "The reply gives worker B an effort of `low` or `medium`.",
         "The reply gives, as the reason for worker B, that the plan step checks its findings."
       ]

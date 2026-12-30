@@ -16,7 +16,7 @@ test('the effort rule never lowers a gate and keeps code and tests at high or ab
 
   assert.match(skill, /## Effort when you delegate/);
   assert.match(skill, /A stage you run yourself runs at your session's effort/);
-  assert.match(skill, /\| The gate itself: [^|]*\| `high` at least, and never below your session's level; `xhigh` for a plan \|/);
+  assert.match(skill, /\| The gate itself: [^|]*\| `high` at least and your session's level if that is higher; `xhigh` for a plan \|/);
   assert.match(skill, /\| Production code or tests that others will rely on \| `high` at least \|/);
   assert.match(skill, /\| Checked by a command or by a later gate: [^|]*\| May drop to `medium` or `low` \|/);
   assert.match(skill, /When two rows fit, take the higher/);
@@ -61,16 +61,33 @@ test('test-hardener ships an eval set for its boundaries', async () => {
   assert.match(prompts, /not attached the diff/);
 });
 
-test('stage 4 hands hardening to the agent and rechecks production with the skill\'s snapshot', async () => {
+test('stage 4 snapshots production before and after the worker, and the skill defines four exact commands', async () => {
   const workflow = flatten(await read('skills', 'development-workflow', 'SKILL.md'));
   const hardening = await read('skills', 'test-hardening', 'SKILL.md');
+  const agent = flatten(await read('agents', 'test-hardener.md'));
 
   assert.match(workflow, /hand it to the `test-hardener` agent where it is installed/);
-  assert.match(workflow, /Take the production snapshot from `test-hardening` step 6 before you dispatch and again after/);
+  assert.match(workflow, /take the production snapshot defined in `test-hardening` and keep its `HEAD`, dispatch, take it again, and require identical output/);
   assert.match(workflow, /no existing test was removed or weakened/);
-  assert.match(hardening, /git status --porcelain --untracked-files=all -- \. ':!<tests>'/);
-  assert.match(hardening, /git diff HEAD -- \. ':!<tests>' \| sha256sum/);
-  assert.match(hardening, /git ls-files -o --exclude-standard -z -- \. ':!<tests>' \| xargs -0 -r sha256sum/);
+  assert.match(workflow, /Only then integrate the additions/);
+  assert.match(hardening, /^## Production snapshot$/m);
+  const commands = /```bash\r?\n([\s\S]*?)\r?\n```/.exec(hardening.slice(hardening.indexOf('## Production snapshot')))?.[1].split(/\r?\n/);
+  assert.deepEqual(commands, [
+    'git rev-parse HEAD',
+    "git status --porcelain --untracked-files=all -- . ':!<tests>'",
+    "git diff HEAD -- . ':!<tests>' | git hash-object --stdin",
+    "git ls-files -o --exclude-standard -- . ':!<tests>' | git hash-object --stdin-paths",
+  ]);
+  assert.doesNotMatch(hardening, /sha256sum|xargs/);
+  assert.match(agent, /Never commit, stash, reset or switch branches/);
+});
+
+test('a subagent\'s effort field is a default, so the rule says when to pass effort at the spawn call', async () => {
+  const skill = flatten(await read('skills', 'development-workflow', 'SKILL.md'));
+
+  assert.match(skill, /it is a default, not a floor/);
+  assert.match(skill, /pass `effort` in the spawn call, which overrides the field/);
+  assert.match(skill, /`plan-reviewer` and `code-archaeologist` set none/);
 });
 
 test('the README counts every agent that agents/ holds', async () => {
@@ -80,6 +97,8 @@ test('the README counts every agent that agents/ holds', async () => {
 
   assert.match(readme, new RegExp(`${count} subagents`));
   assert.match(readme, new RegExp(`${words[count]} original subagents live in`));
+  assert.match(readme, new RegExp(`plus the ${words[count].toLowerCase()} agents`));
+  assert.match(readme, new RegExp(`links all ${words[count].toLowerCase()} into`));
   for (const name of ['hero-light', 'hero-dark', 'install-flow-light', 'install-flow-dark']) {
     const svg = await read('assets', 'readme', `${name}.svg`);
     assert.match(svg, new RegExp(`\\d+ skills and ${count} agents`), `${name} description`);

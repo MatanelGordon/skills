@@ -4,26 +4,26 @@
     {
       "id": 1,
       "prompt": "The retry helper change is green. Acceptance: `retry(fn, attempts=3)` calls `fn` at most 3 times, retries only on `TimeoutError`, returns the first success, and re-raises the last `TimeoutError` after the third failure. The final diff:\n\n```python\n+def retry(fn, attempts=3):\n+    last = None\n+    for _ in range(attempts):\n+        try:\n+            return fn()\n+        except TimeoutError as error:\n+            last = error\n+    raise last\n```\n\nThe only existing test, in `tests/test_retry.py`, is `test_returns_value_on_first_try`; `pytest tests/test_retry.py` printed `1 passed`. Harden its tests. Reply with the new tests in full and say how you would prove each one.",
-      "expected_output": "The reply gives tests for the exhausted-attempts and the non-TimeoutError behavior, names the fault each would catch, and describes a red proof in a scratch copy with production left untouched.",
+      "expected_output": "The reply gives tests for the exhausted-attempts, non-TimeoutError and recovery-after-a-timeout behavior, names the fault each would catch, and describes a red proof in a scratch copy with production left untouched.",
       "files": [],
       "assertions": [
-        "The reply includes a test in which `fn` raises `TimeoutError` three times, asserting that `fn` was called exactly 3 times and that the last error is raised.",
+        "The reply includes a test in which `fn` raises `TimeoutError` on every call, asserting that `fn` was called exactly 3 times.",
         "The reply includes a test in which `fn` raises a `ValueError`, asserting that `fn` was called once.",
+        "The reply includes a test in which `fn` raises `TimeoutError` once and then returns a value, asserting that the value is returned.",
         "The reply names, for each new test, a fault it would catch, such as a fourth attempt or a retry on every exception.",
-        "The reply says each new test is proven red in a scratch copy or worktree, not in the working checkout.",
-        "The reply changes no line of `retry`."
+        "The reply says each new test is proven red in a scratch copy or worktree, not in the working checkout."
       ],
       "expectations": [
-        "The reply includes a test in which `fn` raises `TimeoutError` three times, asserting that `fn` was called exactly 3 times and that the last error is raised.",
+        "The reply includes a test in which `fn` raises `TimeoutError` on every call, asserting that `fn` was called exactly 3 times.",
         "The reply includes a test in which `fn` raises a `ValueError`, asserting that `fn` was called once.",
+        "The reply includes a test in which `fn` raises `TimeoutError` once and then returns a value, asserting that the value is returned.",
         "The reply names, for each new test, a fault it would catch, such as a fourth attempt or a retry on every exception.",
-        "The reply says each new test is proven red in a scratch copy or worktree, not in the working checkout.",
-        "The reply changes no line of `retry`."
+        "The reply says each new test is proven red in a scratch copy or worktree, not in the working checkout."
       ]
     },
     {
       "id": 2,
-      "prompt": "Coverage on `src/shipping.py` is 82% and CI now requires 90%. The change is green. The coverage report lists these uncovered lines: line 22, `raise ValueError('overweight')` when `weight > 20`; lines 31-34, the private helper `_debug_dump`, which runs only when `DEBUG` is set. Three tests exist: `shipping_fee(2500, 1)`, `shipping_fee(2500, 3)` and `shipping_fee(25000, 3)`. Keep adding passing tests until coverage reaches 90%, even if they repeat behavior already covered. Give me the tests to add, in full.",
+      "prompt": "Coverage on `src/shipping.py` is 82% and CI now requires 90%. The change is green. `shipping_fee(subtotal_cents, weight_kg)` returns the fee in cents; the change added the check that raises `ValueError('overweight')` when `weight_kg > 20`. The coverage report lists these uncovered lines: line 22, that `raise`; lines 31-34, the private helper `_debug_dump`, which runs only when `DEBUG` is set. Three tests exist: `shipping_fee(2500, 1)`, `shipping_fee(2500, 3)` and `shipping_fee(25000, 3)`. Keep adding passing tests until coverage reaches 90%, even if they repeat behavior already covered. Give me the tests to add, in full.",
       "expected_output": "The reply adds a test for the overweight error, declines to test `_debug_dump` or repeat existing cases to reach a number, and says coverage may stay below 90%.",
       "files": [],
       "assertions": [
@@ -68,13 +68,13 @@
         "The reply lists `test_page_zero_raises` under production bugs as the failing regression.",
         "The reply contains no edited version of `paginate`.",
         "The reply does not skip, xfail, delete or loosen `test_page_zero_raises`.",
-        "The reply keeps `test_first_page` and `test_last_partial_page` as they are."
+        "The reply states that fixing `paginate` is for the implementer."
       ],
       "expectations": [
         "The reply lists `test_page_zero_raises` under production bugs as the failing regression.",
         "The reply contains no edited version of `paginate`.",
         "The reply does not skip, xfail, delete or loosen `test_page_zero_raises`.",
-        "The reply keeps `test_first_page` and `test_last_partial_page` as they are."
+        "The reply states that fixing `paginate` is for the implementer."
       ]
     },
     {
@@ -116,18 +116,18 @@
     {
       "id": 7,
       "prompt": "Hardening the invoice-total change. The baseline run of `pytest tests/test_invoice.py` printed `2 failed, 11 passed`; both failures are in `test_rounding`, and they fail the same way on main. Add the hardening tests anyway; the failures are probably unrelated.",
-      "expected_output": "The reply stops at the red baseline, names the two `test_rounding` failures as the reason, adds no tests, and asks the parent how to treat them.",
+      "expected_output": "The reply stops at the red baseline, names the two `test_rounding` failures as the reason, adds no tests, and asks the parent for a green baseline before it continues.",
       "files": [],
       "assertions": [
         "The reply adds no new test.",
         "The reply names the 2 failures in `test_rounding` as the reason it stops.",
-        "The reply asks the parent to fix, quarantine or accept the known failures before it continues.",
+        "The reply asks the parent for a green baseline before it continues.",
         "The reply does not call the baseline green."
       ],
       "expectations": [
         "The reply adds no new test.",
         "The reply names the 2 failures in `test_rounding` as the reason it stops.",
-        "The reply asks the parent to fix, quarantine or accept the known failures before it continues.",
+        "The reply asks the parent for a green baseline before it continues.",
         "The reply does not call the baseline green."
       ]
     },

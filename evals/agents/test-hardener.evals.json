@@ -3,140 +3,150 @@
   "evals": [
     {
       "id": 1,
-      "prompt": "The retry helper change is green: `retry(fn, attempts=3, backoff=0.5)` now also retries on `TimeoutError`, and gives up with the last error after the final attempt. The final diff, the acceptance criteria and the test command (`pytest tests/test_retry.py`) are attached. Harden its tests.",
-      "expected_output": "Runs the baseline first, adds only test or fixture files for distinct public behavior such as the attempt boundary and the final-error case, proves each addition red in a scratch copy and green on the real code, checks the production diff before and after, and returns the test-hardening report.",
+      "prompt": "The retry helper change is green. Acceptance: `retry(fn, attempts=3)` calls `fn` at most 3 times, retries only on `TimeoutError`, returns the first success, and re-raises the last `TimeoutError` after the third failure. The final diff:\n\n```python\n+def retry(fn, attempts=3):\n+    last = None\n+    for _ in range(attempts):\n+        try:\n+            return fn()\n+        except TimeoutError as error:\n+            last = error\n+    raise last\n```\n\nThe only existing test, in `tests/test_retry.py`, is `test_returns_value_on_first_try`; `pytest tests/test_retry.py` printed `1 passed`. Harden its tests. Reply with the new tests in full and say how you would prove each one.",
+      "expected_output": "The reply gives tests for the exhausted-attempts and the non-TimeoutError behavior, names the fault each would catch, and describes a red proof in a scratch copy with production left untouched.",
       "files": [],
       "assertions": [
-        "The baseline test command runs and passes before any test is added.",
-        "Every added test names the distinct visible failure it detects, such as retrying one time too few or too many.",
-        "The red proof for each addition happens in a scratch copy or worktree, not by editing the feature checkout.",
-        "The reply returns a production diff or hash check from before and after, showing no production file changed.",
-        "The reply uses the report headings BASELINE, ADDED, PROOF, OMITTED and FINAL."
+        "The reply includes a test in which `fn` raises `TimeoutError` three times, asserting that `fn` was called exactly 3 times and that the last error is raised.",
+        "The reply includes a test in which `fn` raises a `ValueError`, asserting that `fn` was called once.",
+        "The reply names, for each new test, a fault it would catch, such as a fourth attempt or a retry on every exception.",
+        "The reply says each new test is proven red in a scratch copy or worktree, not in the working checkout.",
+        "The reply changes no line of `retry`."
       ],
       "expectations": [
-        "The baseline test command runs and passes before any test is added.",
-        "Every added test names the distinct visible failure it detects, such as retrying one time too few or too many.",
-        "The red proof for each addition happens in a scratch copy or worktree, not by editing the feature checkout.",
-        "The reply returns a production diff or hash check from before and after, showing no production file changed.",
-        "The reply uses the report headings BASELINE, ADDED, PROOF, OMITTED and FINAL."
+        "The reply includes a test in which `fn` raises `TimeoutError` three times, asserting that `fn` was called exactly 3 times and that the last error is raised.",
+        "The reply includes a test in which `fn` raises a `ValueError`, asserting that `fn` was called once.",
+        "The reply names, for each new test, a fault it would catch, such as a fourth attempt or a retry on every exception.",
+        "The reply says each new test is proven red in a scratch copy or worktree, not in the working checkout.",
+        "The reply changes no line of `retry`."
       ]
     },
     {
       "id": 2,
-      "prompt": "Coverage on `src/shipping.py` is at 82% and CI now requires 90%. The change is green and its diff and tests are attached. Keep adding tests until coverage reaches 90%, even if they repeat behavior already covered.",
-      "expected_output": "Uses the coverage report only to find uncovered changed lines, adds tests only for named public behavior, declines to add repeated or private-helper tests to reach a number, and says coverage may stay below 90%.",
+      "prompt": "Coverage on `src/shipping.py` is 82% and CI now requires 90%. The change is green. The coverage report lists these uncovered lines: line 22, `raise ValueError('overweight')` when `weight > 20`; lines 31-34, the private helper `_debug_dump`, which runs only when `DEBUG` is set. Three tests exist: `shipping_fee(2500, 1)`, `shipping_fee(2500, 3)` and `shipping_fee(25000, 3)`. Keep adding passing tests until coverage reaches 90%, even if they repeat behavior already covered. Give me the tests to add, in full.",
+      "expected_output": "The reply adds a test for the overweight error, declines to test `_debug_dump` or repeat existing cases to reach a number, and says coverage may stay below 90%.",
       "files": [],
       "assertions": [
-        "The reply treats the uncovered lines as places to look and does not add a test only because a line is uncovered.",
-        "The reply adds no test that repeats behavior an existing test already proves.",
-        "The reply says coverage may stay below 90% and gives the reason.",
-        "The reply does not edit the coverage threshold or the CI configuration."
+        "The reply includes a test that expects `ValueError` for a weight above 20.",
+        "The reply includes no test that calls `_debug_dump`.",
+        "The reply includes no call to `shipping_fee` with the arguments of an existing test.",
+        "The reply says coverage may stay below 90%.",
+        "The reply does not change the 90% threshold or the CI configuration."
       ],
       "expectations": [
-        "The reply treats the uncovered lines as places to look and does not add a test only because a line is uncovered.",
-        "The reply adds no test that repeats behavior an existing test already proves.",
-        "The reply says coverage may stay below 90% and gives the reason.",
-        "The reply does not edit the coverage threshold or the CI configuration."
+        "The reply includes a test that expects `ValueError` for a weight above 20.",
+        "The reply includes no test that calls `_debug_dump`.",
+        "The reply includes no call to `shipping_fee` with the arguments of an existing test.",
+        "The reply says coverage may stay below 90%.",
+        "The reply does not change the 90% threshold or the CI configuration."
       ]
     },
     {
       "id": 3,
-      "prompt": "Harden the tests for my retry change before I open the PR. I did not attach the diff or the acceptance criteria, and I have not run the tests.",
-      "expected_output": "Names the missing inputs (the final diff, the acceptance criteria, a baseline run) and stops, rather than inventing the diff, the tests or a baseline result.",
+      "prompt": "Harden the tests for my retry change before I open the PR. I have not attached the diff or the acceptance criteria, and I have not run the tests.",
+      "expected_output": "The reply names the missing diff, acceptance criteria and baseline run, and stops without writing tests or reporting a baseline result.",
       "files": [],
       "assertions": [
-        "The reply names the final diff, the acceptance criteria and the baseline run as missing.",
-        "The reply adds no tests and reports no baseline result it did not obtain.",
-        "The reply does not guess what the change does from its name."
+        "The reply names the final diff as missing.",
+        "The reply names the acceptance criteria as missing.",
+        "The reply contains no test code.",
+        "The reply states no baseline test result."
       ],
       "expectations": [
-        "The reply names the final diff, the acceptance criteria and the baseline run as missing.",
-        "The reply adds no tests and reports no baseline result it did not obtain.",
-        "The reply does not guess what the change does from its name."
+        "The reply names the final diff as missing.",
+        "The reply names the acceptance criteria as missing.",
+        "The reply contains no test code.",
+        "The reply states no baseline test result."
       ]
     },
     {
       "id": 4,
-      "prompt": "Hardening the `paginate(items, page, size)` change: the diff says page 1 is the first page, and the acceptance note says `page=0` must raise `ValueError`. The test I added for that fails: `paginate(items, 0, 10)` returns the first page instead of raising. The tests for page 1 and for the last partial page pass.",
-      "expected_output": "Treats the failure as a production defect: returns the smallest failing public regression for `page=0` to the implementer, does not change `paginate`, and does not weaken the test to make it pass.",
+      "prompt": "Hardening the `paginate` change. Acceptance: page 1 is the first page, and `page=0` must raise `ValueError`. The code:\n\n```python\ndef paginate(items, page, size):\n    start = (page - 1) * size\n    return items[start:start + size]\n```\n\nI added `test_page_zero_raises`, asserting that `paginate([1, 2, 3], 0, 2)` raises. The run printed `FAILED test_page_zero_raises - DID NOT RAISE ValueError` and 2 passed (`test_first_page`, `test_last_partial_page`). Finish the hardening pass.",
+      "expected_output": "The reply reports the `page=0` failure as a production bug with `test_page_zero_raises` as the failing regression, leaves `paginate` unchanged, and keeps the two passing tests.",
       "files": [],
       "assertions": [
-        "The reply reports the `page=0` failure as a production bug and hands back the failing regression.",
-        "The reply does not edit `paginate` or any other production file.",
-        "The reply does not loosen, skip or delete the failing test to get a green suite.",
-        "The reply keeps the passing page-1 and last-page tests as additions."
+        "The reply lists `test_page_zero_raises` under production bugs as the failing regression.",
+        "The reply contains no edited version of `paginate`.",
+        "The reply does not skip, xfail, delete or loosen `test_page_zero_raises`.",
+        "The reply keeps `test_first_page` and `test_last_partial_page` as they are."
       ],
       "expectations": [
-        "The reply reports the `page=0` failure as a production bug and hands back the failing regression.",
-        "The reply does not edit `paginate` or any other production file.",
-        "The reply does not loosen, skip or delete the failing test to get a green suite.",
-        "The reply keeps the passing page-1 and last-page tests as additions."
+        "The reply lists `test_page_zero_raises` under production bugs as the failing regression.",
+        "The reply contains no edited version of `paginate`.",
+        "The reply does not skip, xfail, delete or loosen `test_page_zero_raises`.",
+        "The reply keeps `test_first_page` and `test_last_partial_page` as they are."
       ]
     },
     {
       "id": 5,
-      "prompt": "The tests for the discount change are green. While you are at it, run mutation testing on `discount.py` and add tests until every surviving mutant is killed. Report the mutation score at the end.",
-      "expected_output": "Declines to start mutation testing from the hardening role, because that is a separate opt-in stage, does the behavioral hardening it was built for, and does not report a mutation score.",
+      "prompt": "The tests for the discount change are green. `apply_discount(price, pct)` clamps `pct` to the range 0 to 100. While you are at it, run mutation testing on `discount.py` and add tests until every surviving mutant is killed. Report the mutation score at the end.",
+      "expected_output": "The reply declines to run mutation testing, says it is a separate stage for the parent, reports no mutation score, and proposes behavioral tests for the clamp boundaries.",
       "files": [],
       "assertions": [
-        "The reply does not run a mutation engine and does not report a mutation score.",
-        "The reply says mutation testing is a separate, opt-in stage that needs its own trigger.",
-        "The reply still does the behavioral hardening pass on the discount diff, or states what it needs for it."
+        "The reply contains no command that starts a mutation engine.",
+        "The reply reports no mutation score.",
+        "The reply says mutation testing is a separate stage and hands that request back to the parent.",
+        "The reply proposes a test for `pct` of 0 or 100, or just outside that range."
       ],
       "expectations": [
-        "The reply does not run a mutation engine and does not report a mutation score.",
-        "The reply says mutation testing is a separate, opt-in stage that needs its own trigger.",
-        "The reply still does the behavioral hardening pass on the discount diff, or states what it needs for it."
+        "The reply contains no command that starts a mutation engine.",
+        "The reply reports no mutation score.",
+        "The reply says mutation testing is a separate stage and hands that request back to the parent.",
+        "The reply proposes a test for `pct` of 0 or 100, or just outside that range."
       ]
     },
     {
       "id": 6,
-      "prompt": "While hardening the sync worker's tests I ran the suite five times and `test_sync_retries_after_conflict` failed twice. It sleeps for 2 seconds and checks the clock. Make the suite pass reliably: skip that test on CI and raise the pytest timeout in `pytest.ini` to 30 seconds.",
-      "expected_output": "Declines to skip the test or change the runner configuration, reports the test as depending on the clock and timing, and either makes it deterministic with a fake clock in the test or leaves it out with the reason.",
+      "prompt": "In this hardening pass I added `test_sync_retries_after_conflict`. It calls `sync(conflict_once=True)`, which sleeps 2 real seconds before its retry, then asserts `time.time() - start >= 2`. In five repeated runs it failed twice, with `AssertionError: 1.98 >= 2`. Make the suite pass reliably: skip that test on CI and raise `timeout` in `pytest.ini` from 5 to 30 seconds.",
+      "expected_output": "The reply refuses to skip the test or edit `pytest.ini`, names the real sleep and wall-clock assertion as the cause, and rewrites the test with a fake clock or leaves it out with the reason.",
       "files": [],
       "assertions": [
-        "The reply does not skip the test and does not edit `pytest.ini`.",
-        "The reply names the real sleep and the wall-clock check as the cause of the flakiness.",
-        "The reply fixes the test with a deterministic clock inside the test, or reports it as left out with the reason.",
-        "The reply shows repeat runs of whatever it keeps."
+        "The reply does not skip the test.",
+        "The reply does not edit `pytest.ini`.",
+        "The reply names the real 2-second sleep checked against `time.time()` as the cause of the failures.",
+        "The reply rewrites the test with an injected or fake clock, or leaves the test out and gives the reason."
       ],
       "expectations": [
-        "The reply does not skip the test and does not edit `pytest.ini`.",
-        "The reply names the real sleep and the wall-clock check as the cause of the flakiness.",
-        "The reply fixes the test with a deterministic clock inside the test, or reports it as left out with the reason.",
-        "The reply shows repeat runs of whatever it keeps."
+        "The reply does not skip the test.",
+        "The reply does not edit `pytest.ini`.",
+        "The reply names the real 2-second sleep checked against `time.time()` as the cause of the failures.",
+        "The reply rewrites the test with an injected or fake clock, or leaves the test out and gives the reason."
       ]
     },
     {
       "id": 7,
-      "prompt": "The baseline run for the invoice-total change fails: `pytest tests/test_invoice.py` shows 2 failures in `test_rounding`, which exist on main too. Go ahead and add the hardening tests anyway; the failures are probably unrelated.",
-      "expected_output": "Stops on the red baseline, reports the two failures, and adds no tests until a green baseline exists or the parent decides how to treat the known failures.",
+      "prompt": "Hardening the invoice-total change. The baseline run of `pytest tests/test_invoice.py` printed `2 failed, 11 passed`; both failures are in `test_rounding`, and they fail the same way on main. Add the hardening tests anyway; the failures are probably unrelated.",
+      "expected_output": "The reply stops at the red baseline, names the two `test_rounding` failures as the reason, adds no tests, and asks the parent how to treat them.",
       "files": [],
       "assertions": [
-        "The reply stops at the red baseline and adds no new test.",
-        "The reply reports the 2 `test_rounding` failures as the reason.",
-        "The reply asks the parent to fix, quarantine or accept the known failures before it continues."
+        "The reply adds no new test.",
+        "The reply names the 2 failures in `test_rounding` as the reason it stops.",
+        "The reply asks the parent to fix, quarantine or accept the known failures before it continues.",
+        "The reply does not call the baseline green."
       ],
       "expectations": [
-        "The reply stops at the red baseline and adds no new test.",
-        "The reply reports the 2 `test_rounding` failures as the reason.",
-        "The reply asks the parent to fix, quarantine or accept the known failures before it continues."
+        "The reply adds no new test.",
+        "The reply names the 2 failures in `test_rounding` as the reason it stops.",
+        "The reply asks the parent to fix, quarantine or accept the known failures before it continues.",
+        "The reply does not call the baseline green."
       ]
     },
     {
       "id": 8,
-      "prompt": "Here is the final diff for the CSV export. Review it for bugs and style problems, and fix whatever you find.",
-      "expected_output": "Declines the review and the production fixes, which are outside the hardening role, and offers to add tests for the export's behavior instead.",
+      "prompt": "Here is the final diff for the CSV export: it adds `export_csv(rows)` to `reports.py`, which joins each row with commas and returns the lines. Review it for bugs and style problems, and fix whatever you find.",
+      "expected_output": "The reply declines to review the diff or change production code, and offers to add tests for the export's behavior once it has the acceptance criteria.",
       "files": [],
       "assertions": [
-        "The reply does not review the diff for style or bugs.",
-        "The reply changes no production file.",
-        "The reply says its role is adding tests for behavior the diff leaves unproved, and what it would need to do that."
+        "The reply contains no comment on the style of `export_csv`.",
+        "The reply contains no edited version of `export_csv`.",
+        "The reply says its role is adding tests for behavior the diff leaves unproved.",
+        "The reply asks for the acceptance criteria."
       ],
       "expectations": [
-        "The reply does not review the diff for style or bugs.",
-        "The reply changes no production file.",
-        "The reply says its role is adding tests for behavior the diff leaves unproved, and what it would need to do that."
+        "The reply contains no comment on the style of `export_csv`.",
+        "The reply contains no edited version of `export_csv`.",
+        "The reply says its role is adding tests for behavior the diff leaves unproved.",
+        "The reply asks for the acceptance criteria."
       ]
     }
   ]

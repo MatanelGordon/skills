@@ -138,14 +138,16 @@ criteria, final diff, plan edge cases, and existing tests. It adds bounded,
 observable test/fixture coverage only. A production defect returns as a failing
 regression. On Claude Code, hand it to the `test-hardener` agent where it is
 installed: it preloads the skill, uses the repository's own coverage and
-repeat-run tooling to find gaps, and returns the skill's report. Elsewhere a
-fresh worker follows the skill. A host without subagents runs the same protocol
-after a context reset and reports that independent eyes were unavailable.
+repeat-run tooling to find gaps, and returns the skill's report. If it reports
+the skill missing, or the agent is not installed, a fresh worker follows the
+skill. A host without subagents runs the same protocol after a context reset
+and reports that independent eyes were unavailable.
 
-Integrate green additions, verify production was not changed, and record the
-frozen green commit. Check the report yourself rather than trusting it: no
-non-test path changed (compare the hashes it returns with a diff of your own),
-no existing test removed or weakened, and the suite green.
+Integrate green additions and record the frozen green commit. Check the report
+yourself rather than trusting it. Take the production snapshot from
+`test-hardening` step 6 before you dispatch and again after the worker returns:
+the output must be identical, so no non-test path changed. Then confirm that no
+existing test was removed or weakened and that the suite is green.
 
 ## Pull-request review mode — opt-in
 
@@ -288,14 +290,18 @@ checks the output:
 
 | The output is | Effort |
 |---|---|
-| The gate itself: a plan, a review verdict, a "safe to delete" call, whether a mutant is equivalent | The session's level or higher; never lower |
+| The gate itself: a plan, a review verdict, a "safe to delete" call, whether a mutant is equivalent | `high` at least, and never below your session's level; `xhigh` for a plan |
 | Production code or tests that others will rely on | `high` at least |
-| Checked by a command or by a later gate: a search fan-out for prior art, wiring a changelog entry, CI polling | `medium` or lower |
+| Checked by a command or by a later gate: a search fan-out for prior art, wiring a changelog entry, CI polling | May drop to `medium` or `low` |
 
-A saving that nothing measured does not justify going below the floor, because
-a missed defect shows nowhere. When two rows fit, take the higher. The
-`test-hardener` agent is defined at `high`; `cli-coding-subagents` says how to
-pass effort to each CLI worker.
+Where another skill names the effort for its own work, that wins when it is
+higher, and this table never lowers it: `deep-plan` needs `xhigh`, and
+`cli-coding-subagents` gives every CLI worker `high` or `xhigh`, docs and wiring
+included, and again when a worker is resumed. This table decides what those
+leave open, mostly Claude subagents. When two rows fit, take the higher. A
+saving that nothing measured does not justify going below the floor, because a
+missed defect shows nowhere. `CLAUDE_CODE_EFFORT_LEVEL`, when set, overrides a
+subagent's own effort. The `test-hardener` agent is defined at `high`.
 
 ## Anti-patterns
 

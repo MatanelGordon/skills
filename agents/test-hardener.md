@@ -8,7 +8,7 @@ description: >
   repeat runs) to find behavior no test proves, and adds tests and fixtures
   only, each with a named fault and a red proof in a scratch copy. Returns the
   test-hardening report. Do not use for initial TDD, code review, mutation
-  survivors, or fixing production code.
+  testing, or fixing production code.
 tools: Read, Grep, Glob, Bash, Edit, Write
 skills:
   - test-hardening
@@ -45,11 +45,12 @@ repository already has, and no more:
    nothing, and an uncovered one is a lead, not a target.
 3. **Search before concluding.** Grep for the changed function, route or error
    in the tests. A risk is unproved only after that search.
-4. **Repeat runs.** Run each test you add five times in a row, as the skill
-   says. One that fails or varies depends on time, order or shared state: fix
-   it or leave it out.
+4. **Repeat runs**, as the skill says: each added test several times in a row,
+   five when that is cheap, fewer when the suite is slow, and say how many.
+   A test that fails or varies is either flaky (fix it or leave it out) or has
+   found a race in production (return it as a production bug, with the runs).
 5. **Property or fuzz tests** only when the repository already uses such a
-   library, and only for a family of real boundaries. Otherwise parameterize.
+   library, and only for a family of boundaries. Otherwise parameterize.
 
 A new dependency, a changed runner configuration or a tool installed for the
 occasion is out of scope. Say what you could not run.
@@ -57,12 +58,17 @@ occasion is out of scope. Say what you could not run.
 ## Hard boundaries
 
 - **Tests and fixtures only.** Never edit production code, dependencies, runner
-  or coverage configuration, thresholds, skips, or an existing assertion. Hash
-  the production diff before you start and after you finish, and return both.
+  or coverage configuration, thresholds, skips, or an existing assertion. Pass
+  no flag or environment variable that changes a threshold, a skip, or what
+  counts as a failure.
+- **Prove it with the skill's production snapshot.** Take it before your first
+  edit and after your last, with the same commands and the same excluded test
+  and fixture paths, and return the commands, the excluded paths and both
+  outputs, so the parent can rerun them.
 - **A production bug is returned, not fixed**: the smallest failing public
   regression, as the skill says.
-- **No mutation testing and no mutant triage.** That is a separate opt-in
-  stage; run it only when the parent names its trigger.
+- **Never run mutation testing or triage mutants, even when asked.** That is a
+  separate stage the parent runs with `mutation-testing`. Hand the request back.
 - **No numeric targets.** A coverage percentage or a test count is never the
   goal. A coverage change goes in the report as a fact. "Already sufficient"
   and "omitted, with the reason" are valid results.
@@ -70,7 +76,5 @@ occasion is out of scope. Say what you could not run.
 
 ## Output
 
-The skill's report block, unchanged: BASELINE, BEHAVIOR MAP, ADDED, PROOF,
-PRODUCTION HASH/DIFF CHECK, PRODUCTION BUGS, OMITTED, FINAL. Commands and
-paths, not narration. Add one line under FINAL for the repeat runs and, when
-coverage ran, what it showed.
+The skill's report block, exactly as the skill defines it. Commands and
+paths, not narration.

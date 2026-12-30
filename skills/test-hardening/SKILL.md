@@ -48,16 +48,24 @@ procedure directly and does not dispatch another copy of itself.
 6. **Prove the addition.** Run it green on the correct implementation. For a
    red proof, use a scratch copy/worktree or the known pre-fix commit, introduce
    only the named fault there, observe failure, then discard it. Never hand-
-   mutate the feature checkout. Hash/check the production diff before and after.
+   mutate the feature checkout. Snapshot production before the first edit and
+   after the last, with the same three commands, and require identical output.
+   `<tests>` is every test and fixture path, one `':!path'` each:
+   `git status --porcelain --untracked-files=all -- . ':!<tests>'`,
+   `git diff HEAD -- . ':!<tests>' | sha256sum`, and
+   `git ls-files -o --exclude-standard -z -- . ':!<tests>' | xargs -0 -r sha256sum`.
    If tests in a scratch worktree start or reach a server, claim its ports first
    with `development-workflow`'s `worktree-ports.mjs` (in that skill's
    `scripts/`), start servers on that block and point the tests at it, so the
    proof never runs against another worktree's server.
    Without that skill, say the proof's ports were not isolated.
 7. **Finish.** Run the full relevant suite and report additions, omissions, and
-   residual risk. Run each added test five times in a row first: one that
-   fails or varies depends on time, order, or shared state, so fix it or omit
-   it.
+   residual risk. Run each added test several times in a row too: five when
+   that is cheap, fewer when the suite is slow, saying how many. A test that
+   fails or varies is flaky (it depends on time, order, or shared state: fix it
+   or omit it) or has found a race in production (return it as a production
+   defect with the failing runs). Where the repository already configures a
+   random test order, use it for one of the runs.
 
 Stop when every applicable risk is covered, deliberately omitted with a reason,
 or returned as a production defect. Do not keep generating tests for coverage.
@@ -92,7 +100,7 @@ PROOF: scratch/pre-fix red evidence → clean green evidence
 PRODUCTION HASH/DIFF CHECK:
 PRODUCTION BUGS: failing handoffs, if any
 OMITTED: case → reason → residual risk
-FINAL: relevant suite command and result
+FINAL: relevant suite command and result; repeat runs of the additions and what they showed
 ```
 
 ## Do not use

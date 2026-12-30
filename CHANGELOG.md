@@ -26,14 +26,18 @@
   the same output, so an edit, a new file, a changed untracked file or a
   commit of production code all show. The snapshot cannot see inside the
   excluded test paths, so the parent also reads the changed paths there (a
-  changed `conftest.py` is not a test) and the diff of existing tests, and a
-  worker that must commit in its own worktree is checked there. A new test
-  runs the four commands against a temporary repository. The report's FINAL
+  changed `conftest.py` is not a test) and the `diff -r` of a copy of the test
+  paths taken before dispatch, which also sees untracked tests and added skip
+  markers. A worker that must commit in its own worktree is checked there. A
+  new test runs the four commands against a temporary repository, and two
+  cases (11, 12) join the skill's eval set. The report's FINAL
   line carries the repeat runs.
 - `development-workflow`: stage 4 hands hardening to `test-hardener` where it
-  is installed. The parent takes the production snapshot and keeps its `HEAD`
-  before it dispatches, takes it again afterwards, checks that no test was
-  removed or weakened and the suite is green, and only then integrates. A new
+  is installed. The parent takes the production snapshot, keeps its `HEAD` and
+  copies the test paths aside before it dispatches, takes the snapshot again
+  afterwards, reads the `diff -r` of the test paths (every removed or changed
+  line and every added skip marker needs a reason), checks the suite is green,
+  and only then integrates. A new
   section, "Effort when you delegate", sets effort by who checks the output: a
   gate (plan, review verdict, safe-to-delete call, mutant triage) stays at
   `high` or above and at the session's level if that is higher, a plan at

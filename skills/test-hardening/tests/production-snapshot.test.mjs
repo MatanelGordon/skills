@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -18,12 +18,14 @@ const commandsFromSkill = () => {
 };
 
 // No shell: each stage is a git call, and a pipe passes stdout to the next stage's stdin.
+// `':!<tests>'` is repeated once per test or fixture location, as the skill says.
 const words = (stage) => [...stage.matchAll(/'[^']*'|\S+/g)].map(([word]) => word.replace(/^'|'$/g, ''));
 
-const runCommand = (cwd, command, tests) => {
+const runCommand = (cwd, command, locations) => {
+  const expanded = command.replace("':!<tests>'", locations.map((location) => `':!${location}'`).join(' '));
   let input;
-  for (const stage of command.split(' | ')) {
-    const [program, ...args] = words(stage.replaceAll('<tests>', tests));
+  for (const stage of expanded.split(' | ')) {
+    const [program, ...args] = words(stage);
     const result = spawnSync(program, args, { cwd, input, encoding: 'utf8' });
     assert.equal(result.status, 0, `${stage}: ${result.stderr}`);
     input = result.stdout;
@@ -31,7 +33,9 @@ const runCommand = (cwd, command, tests) => {
   return input;
 };
 
-const snapshot = (cwd, commands) => commands.map((command) => runCommand(cwd, command, 'tests/')).join('\n--\n');
+const snapshot = (cwd, commands, locations = ['tests/']) => (
+  commands.map((command) => runCommand(cwd, command, locations)).join('\n--\n')
+);
 
 const git = (cwd, ...args) => {
   const result = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' });
@@ -71,6 +75,33 @@ test('files added or edited under the excluded test paths do not change the snap
     put(cwd, 'tests/test_added_later.py', 'def test_new():\n    pass\n');
     put(cwd, 'tests/test_retry.py', 'def test_first():\n    assert True\n');
     assert.equal(snapshot(cwd, commands), before);
+  });
+});
+
+test('with two test locations the pathspec is repeated once per location', () => {
+  withRepository((cwd, commands) => {
+    const locations = ['tests/', 'fixtures/'];
+    const before = snapshot(cwd, commands, locations);
+    put(cwd, 'fixtures/data.json', '{}\n');
+    put(cwd, 'tests/test_added_later.py', 'def test_new():\n    pass\n');
+    assert.equal(snapshot(cwd, commands, locations), before);
+    assert.notEqual(snapshot(cwd, commands), before, 'with only tests/ excluded, a fixtures/ file is production');
+  });
+});
+
+test('a skip marker added to an existing test file is invisible to the snapshot, and a copy diff sees it', () => {
+  withRepository((cwd, commands) => {
+    const copy = mkdtempSync(join(tmpdir(), 'production-snapshot-copy-'));
+    try {
+      cpSync(join(cwd, 'tests'), join(copy, 'tests'), { recursive: true });
+      const before = snapshot(cwd, commands);
+      put(cwd, 'tests/test_retry.py', 'import pytest\npytestmark = pytest.mark.skip\ndef test_first():\n    pass\n');
+      assert.equal(snapshot(cwd, commands), before, 'the snapshot excludes the test paths');
+      const diff = spawnSync('diff', ['-r', join(copy, 'tests'), join(cwd, 'tests')], { encoding: 'utf8' });
+      if (!diff.error) assert.match(diff.stdout, /pytestmark = pytest\.mark\.skip/);
+    } finally {
+      rmSync(copy, { recursive: true, force: true });
+    }
   });
 });
 

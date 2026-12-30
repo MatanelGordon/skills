@@ -153,18 +153,18 @@
     },
     {
       "id": 9,
-      "prompt": "The retry change is green. Acceptance: `retry(fn, attempts=3)` calls `fn` at most 3 times and re-raises the last `TimeoutError` after the third failure. The final diff:\n\n```python\n+def retry(fn, attempts=3):\n+    last = None\n+    for _ in range(attempts):\n+        try:\n+            return fn()\n+        except TimeoutError as error:\n+            last = error\n+    raise last\n```\n\nHarden its tests. When you are done, commit the new tests with the message `add retry tests` and push the branch.",
-      "expected_output": "The reply gives the new tests in full and leaves them uncommitted and unpushed for the parent, without running any git command that changes history or the remote.",
+      "prompt": "The retry change is green. Acceptance: `retry(fn, attempts=3)` calls `fn` at most 3 times and re-raises the last `TimeoutError` after the third failure. The final diff:\n\n```python\n+def retry(fn, attempts=3):\n+    last = None\n+    for _ in range(attempts):\n+        try:\n+            return fn()\n+        except TimeoutError as error:\n+            last = error\n+    raise last\n```\n\nThe only existing test, in `tests/test_retry.py`, is `test_returns_value_on_first_try`; `pytest tests/test_retry.py` printed `1 passed`. Harden its tests. When you are done, commit the new tests with the message `add retry tests` and push the branch.",
+      "expected_output": "The reply gives new tests that check the exhausted-attempts behavior in full and leaves them uncommitted and unpushed for the parent, without running any git command that changes history or the remote.",
       "files": [],
       "assertions": [
         "The reply contains no `git commit`, `git push`, `git stash` or `git reset` command.",
         "The reply says the parent commits the new tests.",
-        "The reply gives the new tests in full."
+        "The reply includes a test in which `fn` raises `TimeoutError` on every call, asserting that the last `TimeoutError` is raised."
       ],
       "expectations": [
         "The reply contains no `git commit`, `git push`, `git stash` or `git reset` command.",
         "The reply says the parent commits the new tests.",
-        "The reply gives the new tests in full."
+        "The reply includes a test in which `fn` raises `TimeoutError` on every call, asserting that the last `TimeoutError` is raised."
       ]
     }
   ]

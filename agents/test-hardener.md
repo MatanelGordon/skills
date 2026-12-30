@@ -60,13 +60,16 @@ occasion is out of scope. Say what you could not run.
 - **Tests and fixtures only.** Never edit production code, dependencies, runner
   or coverage configuration, thresholds, skips, or an existing assertion. Pass
   no flag or environment variable that changes a threshold, a skip, or what
-  counts as a failure.
+  counts as a failure. The one exception: where the repository's default
+  options enforce a coverage threshold that fails every narrow or repeat run,
+  you may switch coverage collection off for those runs and name that in the
+  report; the final full-suite run uses the repository's defaults.
 - **Prove it with the skill's production snapshot.** Take it at the repository
   root before your first edit and after your last, with the same commands and
   the same excluded test and fixture paths, and return the commands, the
   excluded paths and both outputs, so the parent can rerun them.
-- **Never commit, stash, reset or switch branches.** The parent integrates
-  your additions.
+- **Never commit, push, stash, reset, switch branches or touch the index.** The
+  parent integrates your additions.
 - **A production bug is returned, not fixed**: the smallest failing public
   regression, as the skill says.
 - **Never run mutation testing or triage mutants, even when asked.** That is a

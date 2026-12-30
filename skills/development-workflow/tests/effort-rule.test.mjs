@@ -67,8 +67,9 @@ test('stage 4 snapshots production before and after the worker, and the skill de
   const agent = flatten(await read('agents', 'test-hardener.md'));
 
   assert.match(workflow, /hand it to the `test-hardener` agent where it is installed/);
-  assert.match(workflow, /take the production snapshot defined in `test-hardening` and keep its `HEAD`, dispatch, take it again, and require identical output/);
-  assert.match(workflow, /any removed or changed line of an existing test, which needs a\s+reason/);
+  assert.match(workflow, /take the production snapshot defined in `test-hardening` and keep its `HEAD`,/);
+  assert.match(workflow, /and copy the test and fixture paths aside, dispatch, take the snapshot again/);
+  assert.match(workflow, /every removed or changed line of an existing test and every added skip marker needs a reason/);
   assert.match(workflow, /a changed `conftest\.py` or helper is not a test/);
   assert.match(workflow, /Only then integrate the additions/);
   assert.match(hardening, /^## Production snapshot$/m);
@@ -80,7 +81,7 @@ test('stage 4 snapshots production before and after the worker, and the skill de
     "git ls-files -o --exclude-standard -- . ':!<tests>' | git hash-object --stdin-paths",
   ]);
   assert.doesNotMatch(hardening, /sha256sum|xargs/);
-  assert.match(agent, /Never commit, stash, reset or switch branches/);
+  assert.match(agent, /Never commit, push, stash, reset, switch branches or touch the index/);
 });
 
 test('a subagent\'s effort field is a default, so the rule says when to pass effort at the spawn call', async () => {

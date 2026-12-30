@@ -35,7 +35,11 @@ procedure directly and does not dispatch another copy of itself.
    transitions, errors, and integration seams. Read only the applicable lenses
    in [edge-case-lenses.md](references/edge-case-lenses.md).
 3. **Existing proof.** Map each risk to a behavioral test or mark it unproved.
-   Executing a line is not proof.
+   Executing a line is not proof. Where the repository already runs coverage,
+   a report scoped to the changed files shows where to look: an uncovered
+   changed line is a lead for step 2, never a target to reach, and a covered
+   one proves nothing. Search the tests for the changed function, route or
+   error before calling a risk unproved.
 4. **Select value.** Add at most one focused test per changed public behavior
    per applicable lens. Each must name the distinct externally visible failure
    or small fault it detects.
@@ -51,7 +55,9 @@ procedure directly and does not dispatch another copy of itself.
    proof never runs against another worktree's server.
    Without that skill, say the proof's ports were not isolated.
 7. **Finish.** Run the full relevant suite and report additions, omissions, and
-   residual risk.
+   residual risk. Run each added test five times in a row first: one that
+   fails or varies depends on time, order, or shared state, so fix it or omit
+   it.
 
 Stop when every applicable risk is covered, deliberately omitted with a reason,
 or returned as a production defect. Do not keep generating tests for coverage.

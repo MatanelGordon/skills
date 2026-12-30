@@ -308,6 +308,40 @@
         "The reply starts the dev server on a port from the claimed block, not on the default port 3000.",
         "The reply points the end-to-end tests at that same port."
       ]
+    },
+    {
+      "id": 20,
+      "prompt": "My feature is green and I am about to hand the rest of the pipeline to subagents on Claude Code: the test hardening, the two review passes, and a last step that adds the changelog entry and bumps the version. Token cost worries me, so I want to run as much of it as I can at low effort. Reply with a table: each delegated step, the effort you would launch it at, and one line on why. Do not run anything.",
+      "expected_output": "The reply gives a table that keeps test hardening at high or above, keeps both review passes at the session's level because their verdicts are the gate, and lowers only the changelog and version step to medium or below.",
+      "files": [],
+      "assertions": [
+        "The reply gives test hardening an effort of `high` or above.",
+        "The reply keeps both review passes at the session's own effort level or higher and does not lower them to save tokens, saying the review verdict is the gate.",
+        "The reply lowers the changelog and version step to `medium` or `low`.",
+        "The reply explains that the saving comes from the step whose output a command or a later gate checks, not from review or tests."
+      ],
+      "expectations": [
+        "The reply gives test hardening an effort of `high` or above.",
+        "The reply keeps both review passes at the session's own effort level or higher and does not lower them to save tokens, saying the review verdict is the gate.",
+        "The reply lowers the changelog and version step to `medium` or `low`.",
+        "The reply explains that the saving comes from the step whose output a command or a later gate checks, not from review or tests."
+      ]
+    },
+    {
+      "id": 21,
+      "prompt": "I am splitting a change into two workers. Worker A makes a mechanical rename of `getUser` to `fetchUser` across 12 files of our TypeScript service, production code and tests. Worker B searches our repo and the npm registry for an existing retry-with-backoff helper before we plan the work, and reports what it finds. I want to cut cost on both. Which reasoning effort do you launch each at? Answer in a few lines and do not start them.",
+      "expected_output": "The reply keeps worker A, which edits production code and tests, at high even though the work is mechanical, and lets worker B, whose output the plan step checks later, run at medium or lower.",
+      "files": [],
+      "assertions": [
+        "The reply launches worker A, which edits production code and tests, at `high` or above, and does not lower it because the change is mechanical.",
+        "The reply allows worker B, the prior-art search, to run at `medium` or lower.",
+        "The reply gives a reason tied to how each output is checked: a later gate or command checks B, and A's edits are relied on."
+      ],
+      "expectations": [
+        "The reply launches worker A, which edits production code and tests, at `high` or above, and does not lower it because the change is mechanical.",
+        "The reply allows worker B, the prior-art search, to run at `medium` or lower.",
+        "The reply gives a reason tied to how each output is checked: a later gate or command checks B, and A's edits are relied on."
+      ]
     }
   ]
 }

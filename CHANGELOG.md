@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.28.0 — 2026-12-30
+
+- New agent `test-hardener`: the worker for `development-workflow`'s
+  test-hardening stage. It preloads the `test-hardening` skill, so the
+  procedure and report stay in one place, and adds fresh eyes and a budget for
+  runs. It finds gaps with what the repository already has, changed-line
+  coverage and repeat runs, adds tests and fixtures only, never touches
+  production, runner configuration or thresholds, runs no mutation testing and
+  chases no coverage number. It runs at `high` effort: the tools show where to
+  look, but whether an assertion proves anything is a judgement, and no
+  measurement yet supports less. Its eval set (8 cases) is in
+  `evals/agents/test-hardener.evals.json`. The README, the two hero and two
+  install-flow diagrams now count 3 agents.
+- `test-hardening` uses a coverage report only to find where to look (an
+  uncovered changed line is a lead, never a target), searches the tests before
+  calling a risk unproved, and runs each added test five times in a row so a
+  test that depends on time, order or shared state is fixed or left out.
+- `development-workflow`: stage 4 hands hardening to `test-hardener` where it
+  is installed and tells the parent to check the report itself (no non-test
+  path changed, no test removed or weakened, suite green). A new section,
+  "Effort when you delegate", sets effort by who checks the output: a gate
+  (plan, review verdict, safe-to-delete call, mutant triage) is never lowered,
+  code and tests stay at `high` or above, and only work a command or a later
+  gate checks may go to `medium` or lower. A skill cannot change the effort of
+  a stage the agent runs itself, so the rule covers delegated work only. Two
+  new eval cases (20, 21) check it; a test pins the rule and the agent's
+  `effort`, `skills` and tool list.
 ## 1.27.0 — 2026-12-26
 
 - New skill `functional-go`: the `functional-*` discipline in Go terms, in 200

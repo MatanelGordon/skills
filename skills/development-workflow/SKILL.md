@@ -136,11 +136,16 @@ conventions. Commit at coherent green points when commits are in scope.
 After planned behavior is green, use `test-hardening` with the acceptance
 criteria, final diff, plan edge cases, and existing tests. It adds bounded,
 observable test/fixture coverage only. A production defect returns as a failing
-regression. A host without subagents runs the same protocol after a context
-reset and reports that independent eyes were unavailable.
+regression. On Claude Code, hand it to the `test-hardener` agent where it is
+installed: it preloads the skill, uses the repository's own coverage and
+repeat-run tooling to find gaps, and returns the skill's report. Elsewhere a
+fresh worker follows the skill. A host without subagents runs the same protocol
+after a context reset and reports that independent eyes were unavailable.
 
 Integrate green additions, verify production was not changed, and record the
-frozen green commit.
+frozen green commit. Check the report yourself rather than trusting it: no
+non-test path changed (compare the hashes it returns with a diff of your own),
+no existing test removed or weakened, and the suite green.
 
 ## Pull-request review mode — opt-in
 
@@ -273,6 +278,24 @@ calls belong in the repository's decision-record convention when it has one.
 
 Skipping a stage can be right; skipping silently is drift. State the skipped
 stage, reason, and residual risk in one sentence.
+
+## Effort when you delegate
+
+Reasoning effort is set where work is handed off: in a subagent's definition,
+in a spawn call, or in a CLI worker's flag. A stage you run yourself runs at
+your session's effort, so no instruction here can lower it. Choose by who
+checks the output:
+
+| The output is | Effort |
+|---|---|
+| The gate itself: a plan, a review verdict, a "safe to delete" call, whether a mutant is equivalent | The session's level or higher; never lower |
+| Production code or tests that others will rely on | `high` at least |
+| Checked by a command or by a later gate: a search fan-out for prior art, wiring a changelog entry, CI polling | `medium` or lower |
+
+A saving that nothing measured does not justify going below the floor, because
+a missed defect shows nowhere. When two rows fit, take the higher. The
+`test-hardener` agent is defined at `high`; `cli-coding-subagents` says how to
+pass effort to each CLI worker.
 
 ## Anti-patterns
 

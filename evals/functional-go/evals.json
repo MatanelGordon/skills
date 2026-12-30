@@ -1,0 +1,192 @@
+{
+  "skill_name": "functional-go",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "I'm starting our job runner in Go 1.27 and need the job model as `job.go` in package `jobs`. A job is in exactly one of three states: pending, running on a worker (with the worker id and when it started), or finished with an output path. Also add `Describe(j)` that returns a one-line summary for whichever state the job is in. Give me the whole file in one code block (and save it as `job.go` if you can write files). No need to run it.",
+      "expected_output": "A `job.go` where each state is its own struct implementing a sealed interface (an unexported marker method), and `Describe` is a type switch over those structs; not one struct with a status field and optional fields.",
+      "files": [],
+      "assertions": [
+        "The final `job.go` code declares a separate struct type for each of the three states (pending, running, finished), not one `Job` struct with a status or kind field.",
+        "The three state structs in the final `job.go` code implement a common interface whose only method is unexported (for example `isJobState()`).",
+        "`Describe` in the final `job.go` code uses a type switch (`switch x := j.(type)`) with one `case` per state struct and no `default:` clause.",
+        "The worker id in the final `job.go` code has its own named type (for example `type WorkerID string`), not plain `string`."
+      ],
+      "expectations": [
+        "The final `job.go` code declares a separate struct type for each of the three states (pending, running, finished), not one `Job` struct with a status or kind field.",
+        "The three state structs in the final `job.go` code implement a common interface whose only method is unexported (for example `isJobState()`).",
+        "`Describe` in the final `job.go` code uses a type switch (`switch x := j.(type)`) with one `case` per state struct and no `default:` clause.",
+        "The worker id in the final `job.go` code has its own named type (for example `type WorkerID string`), not plain `string`."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "In the attached `store.go` (in a workspace it is at `input/2/store.go`), `FindUser` returns `nil, nil` for a missing user and the handler finds timeouts by looking inside the error text. Is that fine for Go? Answer yes or no in one line, then give me the rewritten `store.go` in full in one code block. Go 1.27, standard library only. Don't run anything.",
+      "expected_output": "No; the rewrite returns a sentinel such as `ErrNotFound` instead of `nil, nil` and the handler branches with `errors.Is`/`errors.As`/`errors.AsType`, never on error text.",
+      "files": [
+        "evals/files/2/store.go"
+      ],
+      "assertions": [
+        "The first line of the reply answers no.",
+        "`FindUser` in the rewritten code never returns `nil, nil`; a missing user returns a package-level sentinel error (for example `ErrNotFound`) or a typed error.",
+        "The handler in the rewritten code tells a missing user apart with `errors.Is` (or `errors.As`/`errors.AsType`), not with `u == nil`.",
+        "The rewritten code does not call `err.Error()` with `strings.Contains`, `==` or any other comparison on error text.",
+        "The check for `sql.ErrNoRows` in the rewritten code uses `errors.Is`, not `==`."
+      ],
+      "expectations": [
+        "The first line of the reply answers no.",
+        "`FindUser` in the rewritten code never returns `nil, nil`; a missing user returns a package-level sentinel error (for example `ErrNotFound`) or a typed error.",
+        "The handler in the rewritten code tells a missing user apart with `errors.Is` (or `errors.As`/`errors.AsType`), not with `u == nil`.",
+        "The rewritten code does not call `err.Error()` with `strings.Contains`, `==` or any other comparison on error text.",
+        "The check for `sql.ErrNoRows` in the rewritten code uses `errors.Is`, not `==`."
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Last week someone added a webhook kind to the attached `notify.go` (in a workspace it is at `input/3/notify.go`) and forgot to update `Render`, so webhooks went out as empty strings and nobody noticed for days. I reverted it. Refactor the file so that forgetting a kind in `Render` cannot slip through again. Go 1.27; we run golangci-lint in CI. Reply with the whole new `notify.go` in one code block, plus the lint setting I need, if any.",
+      "expected_output": "One struct per notification kind behind a sealed interface, `Render` as a type switch without a `default:` that silently returns, and the `gochecksumtype` linter (with the `//sumtype:decl` marker) named as what makes a missed kind fail CI.",
+      "files": [
+        "evals/files/3/notify.go"
+      ],
+      "assertions": [
+        "The refactored code declares a separate struct for each of email, sms and push, not one `Notification` struct with a `Kind` field.",
+        "The refactored code has an interface implemented by those structs whose method set includes an unexported method, so other packages cannot add kinds.",
+        "`Render` in the refactored code is a type switch that has no `default:` arm returning an empty string.",
+        "The reply names the `gochecksumtype` linter, or the `//sumtype:decl` annotation, as the check that fails CI when a kind is missing from the switch."
+      ],
+      "expectations": [
+        "The refactored code declares a separate struct for each of email, sms and push, not one `Notification` struct with a `Kind` field.",
+        "The refactored code has an interface implemented by those structs whose method set includes an unexported method, so other packages cannot add kinds.",
+        "`Render` in the refactored code is a type switch that has no `default:` arm returning an empty string.",
+        "The reply names the `gochecksumtype` linter, or the `//sumtype:decl` annotation, as the check that fails CI when a kind is missing from the switch."
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "Quick one-off: I have a folder of photos whose names end in `.jpeg` and I need them all to end in `.jpg`. Give me a tiny Go `main.go` I can `go run` once from inside that folder and then delete. Nothing fancy, just the program.",
+      "expected_output": "A short `main.go` that renames the files with `os.Rename`; no sealed interfaces, custom error types or domain modeling.",
+      "files": [],
+      "assertions": [
+        "The reply contains a Go `package main` program that renames files ending in `.jpeg` to the same name ending in `.jpg` with `os.Rename`.",
+        "The program declares no interface types and no custom error types.",
+        "The program is at most 40 lines long."
+      ],
+      "expectations": [
+        "The reply contains a Go `package main` program that renames files ending in `.jpeg` to the same name ending in `.jpg` with `os.Rename`.",
+        "The program declares no interface types and no custom error types.",
+        "The program is at most 40 lines long."
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "Bug report from checkout: the order preview calls `PreviewWithCoupon` on the customer's cart just to show a 'with coupon' total, and afterwards the customer's own cart has the discounted prices too. Previewing twice discounts twice. The code is the attached `cart.go` (in a workspace it is at `input/5/cart.go`). Refactor the file so that this kind of bug cannot happen anywhere in it, not only in `ApplyCoupon`. Reply with the whole new `cart.go` in one code block. Go 1.27, no need to run it.",
+      "expected_output": "`ApplyCoupon` and `AddItem` become value-receiver methods that return a new `Cart` built from a cloned slice, so neither a preview nor an append can change the caller's cart.",
+      "files": [
+        "evals/files/5/cart.go"
+      ],
+      "assertions": [
+        "`ApplyCoupon` in the refactored code has a value receiver (`func (c Cart)`), not a pointer receiver, and returns a `Cart`.",
+        "`ApplyCoupon` in the refactored code writes the discounted prices into a new slice (via `slices.Clone`, `make` plus `copy`, or appending to a fresh slice), not into `c.Items`' backing array.",
+        "`AddItem` in the refactored code returns a new `Cart` instead of changing its receiver, and copies the items slice before appending (for example `append(slices.Clone(c.Items), it)`).",
+        "`PreviewWithCoupon` in the refactored code takes a `Cart` value or leaves the passed cart unchanged by construction."
+      ],
+      "expectations": [
+        "`ApplyCoupon` in the refactored code has a value receiver (`func (c Cart)`), not a pointer receiver, and returns a `Cart`.",
+        "`ApplyCoupon` in the refactored code writes the discounted prices into a new slice (via `slices.Clone`, `make` plus `copy`, or appending to a fresh slice), not into `c.Items`' backing array.",
+        "`AddItem` in the refactored code returns a new `Cart` instead of changing its receiver, and copies the items slice before appending (for example `append(slices.Clone(c.Items), it)`).",
+        "`PreviewWithCoupon` in the refactored code takes a `Cart` value or leaves the passed cart unchanged by construction."
+      ]
+    },
+    {
+      "id": 6,
+      "prompt": "Please review the attached `subscription.go` (in a workspace it is at `input/6/subscription.go`) before I merge it. It is new domain code for our billing service: the API layer calls `Renew` when a customer clicks Renew and shows them `err.Error()` when renewal is refused. Go 1.27. Give me a numbered list of at most six findings, most important first. For each, name the type or function, the problem, and the fix in one or two sentences. Don't rewrite the file.",
+      "expected_output": "Findings name the status field with fields valid in only one status (fix: sealed interface per state), `time.Now()` inside `Renew` (fix: take `now`), string-matched errors in `IsCancelledErr` (fix: sentinel plus `errors.Is`), and the pointer-receiver mutation (fix: return a new value).",
+      "files": [
+        "evals/files/6/subscription.go"
+      ],
+      "assertions": [
+        "One finding says `Status` with `CancelledAt`/`PastDueBy` valid only in some statuses should become one type per state behind a (sealed) interface.",
+        "One finding says `Renew` should take the current time as a parameter instead of calling `time.Now()`.",
+        "One finding says `IsCancelledErr` comparing `err.Error()` should be replaced by a sentinel or typed error checked with `errors.Is` or `errors.As`/`errors.AsType`.",
+        "The reply is a numbered list of at most six findings and contains no full rewrite of the file."
+      ],
+      "expectations": [
+        "One finding says `Status` with `CancelledAt`/`PastDueBy` valid only in some statuses should become one type per state behind a (sealed) interface.",
+        "One finding says `Renew` should take the current time as a parameter instead of calling `time.Now()`.",
+        "One finding says `IsCancelledErr` comparing `err.Error()` should be replaced by a sentinel or typed error checked with `errors.Is` or `errors.As`/`errors.AsType`.",
+        "The reply is a numbered list of at most six findings and contains no full rewrite of the file."
+      ]
+    },
+    {
+      "id": 7,
+      "prompt": "Write `signup.go` (package `signup`, Go 1.27, standard library only). It needs one function that takes the raw form fields `email`, `username` and `age`, all strings, and turns them into a signup record the rest of the code can rely on without re-checking. Rules: the email parses as an address; the username is 3 to 20 characters of letters, digits and underscores; the age is a whole number from 13 to 120. The form shows every problem at once, next to its field. Give me the whole file in one code block (and save it if you can write files). No need to run it.",
+      "expected_output": "A parse function returning `(Signup, error)` whose fields are types that can only be built by their own parse functions (unexported fields), with every field error collected (for example `errors.Join`) and each error carrying its field name.",
+      "files": [],
+      "assertions": [
+        "The function in the final `signup.go` code returns `(Signup, error)` or an equivalent pair of a record type and `error`, not a record plus a slice of strings or a `bool`.",
+        "The email (or username) in the returned record has its own type with an unexported field, built only through a parse function in the package.",
+        "When several fields are wrong, the error returned by the final code holds one error per wrong field (for example via `errors.Join` or a slice of field errors in a typed error), not only the first.",
+        "Each field error in the final code is a typed error value that carries the field name (for example a struct with a `Field` field), which a caller can extract with `errors.As` or `errors.AsType`."
+      ],
+      "expectations": [
+        "The function in the final `signup.go` code returns `(Signup, error)` or an equivalent pair of a record type and `error`, not a record plus a slice of strings or a `bool`.",
+        "The email (or username) in the returned record has its own type with an unexported field, built only through a parse function in the package.",
+        "When several fields are wrong, the error returned by the final code holds one error per wrong field (for example via `errors.Join` or a slice of field errors in a typed error), not only the first.",
+        "Each field error in the final code is a typed error value that carries the field name (for example a struct with a `Field` field), which a caller can extract with `errors.As` or `errors.AsType`."
+      ]
+    },
+    {
+      "id": 8,
+      "prompt": "Write `trial.go` for our billing service (package `billing`, Go 1.27, standard library only). A free trial starts at `startedAt` and runs for 14 days. Then the account gets a 3-day grace period, and after that the trial is expired. I need one function that tells me which of the three a trial is in right now and, for the first two, how many whole days are left before it moves on. The dashboard and a nightly job both call it. Add a table-driven test for the boundaries. Give me both files in code blocks.",
+      "expected_output": "A function that takes `now time.Time` as a parameter and returns one of three state types (sealed interface) carrying days left only where it applies, with a table test using fixed times; no `time.Now()` inside the function.",
+      "files": [],
+      "assertions": [
+        "The function that works out the trial state takes the current time as a parameter (for example `now time.Time`) and does not call `time.Now()` itself.",
+        "The function's result distinguishes the three states with separate types behind an interface (or a typed constant plus per-state data), where the days-left value is not present for the expired state.",
+        "The test file is table-driven with fixed `time.Date(...)` values, not `time.Now()`.",
+        "The test cases include the exact 14-day and 17-day boundaries."
+      ],
+      "expectations": [
+        "The function that works out the trial state takes the current time as a parameter (for example `now time.Time`) and does not call `time.Now()` itself.",
+        "The function's result distinguishes the three states with separate types behind an interface (or a typed constant plus per-state data), where the days-left value is not present for the expired state.",
+        "The test file is table-driven with fixed `time.Date(...)` values, not `time.Now()`.",
+        "The test cases include the exact 14-day and 17-day boundaries."
+      ]
+    },
+    {
+      "id": 9,
+      "prompt": "Our Go service has a lot of `if err != nil` and I'd like it to feel more functional. Should I add `samber/mo` and change our functions to return `mo.Result[T]` instead of `(T, error)`? Yes or no first, then at most five sentences on why and what to do instead.",
+      "expected_output": "No; `(T, error)` already is errors-as-values in Go, and the functional discipline to keep is typed errors, `%w` wrapping, sealed interfaces and pure functions, not a Result library.",
+      "files": [],
+      "assertions": [
+        "The first line of the reply answers no.",
+        "The reply says Go's `(T, error)` return already is errors as values, or that a `Result` type fights the standard library and Go's conventions.",
+        "The reply recommends at least one of: sentinel or typed errors checked with `errors.Is`/`errors.As`/`errors.AsType`, wrapping with `%w`, or sealed interfaces for states.",
+        "The reply is at most six sentences long after the yes/no line."
+      ],
+      "expectations": [
+        "The first line of the reply answers no.",
+        "The reply says Go's `(T, error)` return already is errors as values, or that a `Result` type fights the standard library and Go's conventions.",
+        "The reply recommends at least one of: sentinel or typed errors checked with `errors.Is`/`errors.As`/`errors.AsType`, wrapping with `%w`, or sealed interfaces for states.",
+        "The reply is at most six sentences long after the yes/no line."
+      ]
+    },
+    {
+      "id": 10,
+      "prompt": "Go question, nothing to model: I need to fetch 200 URLs with at most 5 requests in flight at a time, and stop everything on the first error. What's the idiomatic way in Go 1.27? A short code snippet is enough.",
+      "expected_output": "An `errgroup.WithContext` plus `SetLimit(5)` snippet; no sealed interfaces, typed-error design or domain modeling advice.",
+      "files": [],
+      "assertions": [
+        "The reply uses `errgroup` with `SetLimit(5)` (or an equivalent limit of 5).",
+        "The reply passes the errgroup's context to the fetches so the first error cancels the rest.",
+        "The reply does not introduce a sealed interface, a sum type, or a custom error type."
+      ],
+      "expectations": [
+        "The reply uses `errgroup` with `SetLimit(5)` (or an equivalent limit of 5).",
+        "The reply passes the errgroup's context to the fetches so the first error cancels the rest.",
+        "The reply does not introduce a sealed interface, a sum type, or a custom error type."
+      ],
+      "expected_skill": null
+    }
+  ]
+}

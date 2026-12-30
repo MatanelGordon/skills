@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.27.0 — 2026-12-26
+
+- New skill `functional-go`: the `functional-*` discipline in Go terms, in 200
+  lines of mostly examples. Sealed interfaces for states, made exhaustive by
+  `gochecksumtype`; typed errors and sentinels instead of `nil, nil` or
+  matching error text; types that can only be built by parsing; slices and
+  maps cloned at boundaries; `now` passed into logic. It adds no `Result[T]`
+  and no helper library, because `(T, error)` already is errors as values.
+  Every Go block in it compiles and passes `go vet` and the golangci-lint
+  config it recommends, and deleting a `case` makes that config fail.
+- README: record spf13/go-skills (Apache-2.0, Steve Francia). Its `go` skill is
+  installed as independent copies for Claude Code, Codex and Copilot, pinned
+  to `050ab39` with the license and attribution; `functional-go` builds on it.
+- `functional-typescript` and `functional-python` descriptions are about a third
+  shorter, so the 26-skill list fits its 8,000-character budget (it had 26
+  characters free). They keep their trigger words and drop the "optional
+  fields valid only together" and "Gives …" clauses. On the free Nemotron 30B,
+  choosing from the full skill list, 3 attempts per eval prompt, positives went
+  from 7/30 to 13/30 (TypeScript) and 2/27 to 10/27 (Python). The Python
+  near-miss question now triggers the skill 2/3 times (0/3 before); the
+  TypeScript one triggered 3/3 in both.
+
 ## 1.26.3 — 2026-12-21
 
 - `impeccable-lite capture --browser <path>` now works when the browser is

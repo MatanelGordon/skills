@@ -1,10 +1,9 @@
 ---
 name: functional-typescript
 description: >
-  Use when writing or changing TypeScript or JavaScript modules, domain models or error
-  handling, above all code that mutates inputs, uses classes or abstract base classes
-  for variants, throws or returns null for expected failures, or has optional fields
-  valid only together. Gives unions, Result.
+  Use when writing or changing TypeScript/JavaScript modules, domain models or error
+  handling, above all code that mutates inputs, uses classes for variants, or throws
+  or returns null on failure.
 license: MIT
 metadata:
   author: Matanel Gordon

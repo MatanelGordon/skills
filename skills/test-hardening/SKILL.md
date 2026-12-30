@@ -69,11 +69,12 @@ or returned as a production defect. Do not keep generating tests for coverage.
 
 ## Production snapshot
 
-Run these at the repository root before the first edit and after the last. All
-four must exit 0 and print the same output both times. `<tests>` is one
-`':!pattern'` per test or fixture location, written as a directory or a glob so
-that files you add are covered (`':!tests/'`, `':!*_test.go'`). It never covers
-a runner configuration or a tracked build artifact.
+Run these at the repository root, in the checkout the worker edits, before the
+first edit and after the last, in a shell with `pipefail`. All four must exit 0
+and print the same output both times. `<tests>` is one `':!pattern'` per test
+or fixture location, written as a directory or a glob so that files you add are
+covered (`':!tests/'`, `':!*_test.go'`). It never covers a runner configuration
+or a tracked build artifact.
 
 ```bash
 git rev-parse HEAD
@@ -86,6 +87,21 @@ A cache or build output that the tests write into the tree, untracked and not
 ignored, is excluded by name too and named in the report. The first command
 pins the commit: the parent records `HEAD` before dispatch and rejects any
 other.
+
+The snapshot cannot see inside the excluded paths, and a changed `conftest.py`,
+setup file or test helper can make failing tests pass. So the parent also lists
+every changed or added path under them and reads each one that is not a test
+or fixture. To catch a weakened test, save `git diff HEAD -- <tests>` before
+dispatch and compare it with the same output afterwards: every removed or
+changed line of an existing test needs a reason.
+
+A worker that must commit in a worktree or clone of its own
+(`cli-coding-subagents` requires it) is the exception to the commit ban. Take
+both snapshots in that checkout, require the last three commands to show no
+production change and `git diff <HEAD it started from> HEAD -- . ':!<tests>'`
+to be empty, and copy back only test and fixture paths. Without git, copy the
+project before the first edit and compare it with `diff -r`, leaving out the
+test paths.
 
 ## Production defects
 

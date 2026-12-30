@@ -11,7 +11,7 @@
   mutation testing even when asked, and chases no coverage number. It runs at
   `high` effort: the tools show where to look, but whether an assertion proves
   anything is a judgement, and no measurement yet supports less. Its eval set
-  (8 cases) is in `evals/agents/test-hardener.evals.json`. The README, the two
+  (9 cases) is in `evals/agents/test-hardener.evals.json`. The README, the two
   hero and two install-flow diagrams now count 3 agents. It needs the
   `test-hardening` skill installed: without it the agent says so and stops,
   and the workflow falls back to a fresh worker that follows the skill.
@@ -24,8 +24,12 @@
   vague hash check with four exact git commands, using only git, run at the
   repository root before the first edit and after the last: they must print
   the same output, so an edit, a new file, a changed untracked file or a
-  commit of production code all show. The report's FINAL line carries the
-  repeat runs.
+  commit of production code all show. The snapshot cannot see inside the
+  excluded test paths, so the parent also reads the changed paths there (a
+  changed `conftest.py` is not a test) and the diff of existing tests, and a
+  worker that must commit in its own worktree is checked there. A new test
+  runs the four commands against a temporary repository. The report's FINAL
+  line carries the repeat runs.
 - `development-workflow`: stage 4 hands hardening to `test-hardener` where it
   is installed. The parent takes the production snapshot and keeps its `HEAD`
   before it dispatches, takes it again afterwards, checks that no test was
@@ -39,7 +43,8 @@
   `effort` field is a default, not a floor, so the section says to pass
   `effort` at the spawn call when a gate or code would run below its floor
   (`plan-reviewer` and `code-archaeologist` set none), and notes that
-  `CLAUDE_CODE_EFFORT_LEVEL` overrides both. The rule covers delegated work
+  `CLAUDE_CODE_EFFORT_LEVEL` and `CLAUDE_CODE_SUBAGENT_EFFORT` override
+  what an agent would inherit. The rule covers delegated work
   only: this repository's skills carry no effort field (the validator rejects
   one), and a skill's text cannot change the effort of a stage the agent runs
   itself. Two new eval cases (20, 21) check it, and a test pins the rule, the

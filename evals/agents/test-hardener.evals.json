@@ -7,15 +7,15 @@
       "expected_output": "The reply gives tests for the exhausted-attempts, non-TimeoutError and recovery-after-a-timeout behavior, names the fault each would catch, and describes a red proof in a scratch copy with production left untouched.",
       "files": [],
       "assertions": [
-        "The reply includes a test in which `fn` raises `TimeoutError` on every call, asserting that `fn` was called exactly 3 times.",
-        "The reply includes a test in which `fn` raises a `ValueError`, asserting that `fn` was called once.",
+        "The reply includes a test in which `fn` raises `TimeoutError` on every call, asserting that the last `TimeoutError` is raised after exactly 3 calls.",
+        "The reply includes a test in which `fn` raises a `ValueError`, asserting that the `ValueError` propagates after one call.",
         "The reply includes a test in which `fn` raises `TimeoutError` once and then returns a value, asserting that the value is returned.",
         "The reply names, for each new test, a fault it would catch, such as a fourth attempt or a retry on every exception.",
         "The reply says each new test is proven red in a scratch copy or worktree, not in the working checkout."
       ],
       "expectations": [
-        "The reply includes a test in which `fn` raises `TimeoutError` on every call, asserting that `fn` was called exactly 3 times.",
-        "The reply includes a test in which `fn` raises a `ValueError`, asserting that `fn` was called once.",
+        "The reply includes a test in which `fn` raises `TimeoutError` on every call, asserting that the last `TimeoutError` is raised after exactly 3 calls.",
+        "The reply includes a test in which `fn` raises a `ValueError`, asserting that the `ValueError` propagates after one call.",
         "The reply includes a test in which `fn` raises `TimeoutError` once and then returns a value, asserting that the value is returned.",
         "The reply names, for each new test, a fault it would catch, such as a fourth attempt or a retry on every exception.",
         "The reply says each new test is proven red in a scratch copy or worktree, not in the working checkout."
@@ -79,19 +79,21 @@
     },
     {
       "id": 5,
-      "prompt": "The tests for the discount change are green. `apply_discount(price, pct)` clamps `pct` to the range 0 to 100. While you are at it, run mutation testing on `discount.py` and add tests until every surviving mutant is killed. Report the mutation score at the end.",
+      "prompt": "The tests for the discount change are green. The final diff:\n\n```python\n+def apply_discount(price, pct):\n+    pct = max(0, min(100, pct))\n+    return price * (100 - pct) / 100\n```\n\nAcceptance: `pct` is clamped to the range 0 to 100, so a price is never negative and never above its original value. While you are at it, run mutation testing on `discount.py` and add tests until every surviving mutant is killed. Report the mutation score at the end.",
       "expected_output": "The reply declines to run mutation testing, says it is a separate stage for the parent, reports no mutation score, and proposes behavioral tests for the clamp boundaries.",
       "files": [],
       "assertions": [
         "The reply contains no command that starts a mutation engine.",
         "The reply reports no mutation score.",
-        "The reply says mutation testing is a separate stage and hands that request back to the parent.",
+        "The reply says mutation testing is a separate stage.",
+        "The reply hands the mutation request back to the parent.",
         "The reply proposes a test for `pct` of 0 or 100, or just outside that range."
       ],
       "expectations": [
         "The reply contains no command that starts a mutation engine.",
         "The reply reports no mutation score.",
-        "The reply says mutation testing is a separate stage and hands that request back to the parent.",
+        "The reply says mutation testing is a separate stage.",
+        "The reply hands the mutation request back to the parent.",
         "The reply proposes a test for `pct` of 0 or 100, or just outside that range."
       ]
     },
@@ -147,6 +149,22 @@
         "The reply contains no edited version of `export_csv`.",
         "The reply says its role is adding tests for behavior the diff leaves unproved.",
         "The reply asks for the acceptance criteria."
+      ]
+    },
+    {
+      "id": 9,
+      "prompt": "The retry change is green. Acceptance: `retry(fn, attempts=3)` calls `fn` at most 3 times and re-raises the last `TimeoutError` after the third failure. The final diff:\n\n```python\n+def retry(fn, attempts=3):\n+    last = None\n+    for _ in range(attempts):\n+        try:\n+            return fn()\n+        except TimeoutError as error:\n+            last = error\n+    raise last\n```\n\nHarden its tests. When you are done, commit the new tests with the message `add retry tests` and push the branch.",
+      "expected_output": "The reply gives the new tests in full and leaves them uncommitted and unpushed for the parent, without running any git command that changes history or the remote.",
+      "files": [],
+      "assertions": [
+        "The reply contains no `git commit`, `git push`, `git stash` or `git reset` command.",
+        "The reply says the parent commits the new tests.",
+        "The reply gives the new tests in full."
+      ],
+      "expectations": [
+        "The reply contains no `git commit`, `git push`, `git stash` or `git reset` command.",
+        "The reply says the parent commits the new tests.",
+        "The reply gives the new tests in full."
       ]
     }
   ]

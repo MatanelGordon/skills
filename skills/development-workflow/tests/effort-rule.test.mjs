@@ -68,7 +68,8 @@ test('stage 4 snapshots production before and after the worker, and the skill de
 
   assert.match(workflow, /hand it to the `test-hardener` agent where it is installed/);
   assert.match(workflow, /take the production snapshot defined in `test-hardening` and keep its `HEAD`, dispatch, take it again, and require identical output/);
-  assert.match(workflow, /no existing test was removed or weakened/);
+  assert.match(workflow, /any removed or changed line of an existing test, which needs a\s+reason/);
+  assert.match(workflow, /a changed `conftest\.py` or helper is not a test/);
   assert.match(workflow, /Only then integrate the additions/);
   assert.match(hardening, /^## Production snapshot$/m);
   const commands = /```bash\r?\n([\s\S]*?)\r?\n```/.exec(hardening.slice(hardening.indexOf('## Production snapshot')))?.[1].split(/\r?\n/);
@@ -86,8 +87,13 @@ test('a subagent\'s effort field is a default, so the rule says when to pass eff
   const skill = flatten(await read('skills', 'development-workflow', 'SKILL.md'));
 
   assert.match(skill, /it is a default, not a floor/);
-  assert.match(skill, /pass `effort` in the spawn call, which overrides the field/);
+  assert.match(skill, /`CLAUDE_CODE_SUBAGENT_EFFORT`/);
+  assert.match(skill, /pass `effort` in the spawn call/);
   assert.match(skill, /`plan-reviewer` and `code-archaeologist` set none/);
+  for (const agent of ['plan-reviewer', 'code-archaeologist']) {
+    const front = frontmatter(await read('agents', `${agent}.md`));
+    assert.equal(field(front, 'effort'), undefined, `${agent} sets no effort, as the rule says`);
+  }
 });
 
 test('the README counts every agent that agents/ holds', async () => {

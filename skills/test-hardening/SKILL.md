@@ -54,6 +54,8 @@ procedure directly and does not dispatch another copy of itself.
    `git status --porcelain --untracked-files=all -- . ':!<tests>'`,
    `git diff HEAD -- . ':!<tests>' | sha256sum`, and
    `git ls-files -o --exclude-standard -z -- . ':!<tests>' | xargs -0 -r sha256sum`.
+   A cache or build output the tests write into the tree, which git does not
+   ignore, is excluded by name too and named in the report.
    If tests in a scratch worktree start or reach a server, claim its ports first
    with `development-workflow`'s `worktree-ports.mjs` (in that skill's
    `scripts/`), start servers on that block and point the tests at it, so the

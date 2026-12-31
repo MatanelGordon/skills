@@ -63,33 +63,58 @@ test('test-hardener ships an eval set for its boundaries', async () => {
 
 test('stage 4 snapshots production before and after the worker, and the skill defines four exact commands', async () => {
   const workflow = flatten(await read('skills', 'development-workflow', 'SKILL.md'));
-  const hardening = await read('skills', 'test-hardening', 'SKILL.md');
+  const hardeningRaw = await read('skills', 'test-hardening', 'SKILL.md');
+  const hardening = flatten(hardeningRaw);
   const agent = flatten(await read('agents', 'test-hardener.md'));
 
   assert.match(workflow, /hand it to the `test-hardener` agent where it is installed/);
   assert.match(workflow, /take the production snapshot defined in `test-hardening` and keep its `HEAD`,/);
-  assert.match(workflow, /and copy the test and fixture paths aside, dispatch, take the snapshot again/);
-  assert.match(workflow, /every removed or changed line of an existing test and every added skip marker needs a reason/);
+  assert.match(workflow, /and snapshot the test files into the scratch index it describes, dispatch, take the production snapshot again/);
+  assert.match(workflow, /every removed or changed line of an existing test or fixture, every added skip marker and every added or deleted file needs a reason/);
   assert.match(workflow, /a changed `conftest\.py` or helper is not a test/);
   assert.match(workflow, /Only then integrate the additions/);
-  assert.match(hardening, /^## Production snapshot$/m);
-  const commands = /```bash\r?\n([\s\S]*?)\r?\n```/.exec(hardening.slice(hardening.indexOf('## Production snapshot')))?.[1].split(/\r?\n/);
+  assert.match(hardeningRaw, /^## Production snapshot$/m);
+  const commands = /```bash\r?\n([\s\S]*?)\r?\n```/.exec(hardeningRaw.slice(hardeningRaw.indexOf('## Production snapshot')))?.[1].split(/\r?\n/);
   assert.deepEqual(commands, [
     'git rev-parse HEAD',
-    "git status --porcelain --untracked-files=all -- . ':!<tests>'",
+    "git status --porcelain=v2 --untracked-files=all -- . ':!<tests>'",
     "git diff HEAD -- . ':!<tests>' | git hash-object --stdin",
     "git ls-files -o --exclude-standard -- . ':!<tests>' | git hash-object --stdin-paths",
   ]);
   assert.doesNotMatch(hardening, /sha256sum|xargs/);
+  assert.match(hardening, /a file restaged with other content shows even when its working-tree content is the same/);
+  assert.match(hardening, /The snapshot leaves ignored files out: when the tests read one \(a `\.env`, a local config\), hash it before and after too/);
+  assert.match(hardening, /snapshots the test files themselves into a scratch index outside the repository/);
+  assert.match(hardening, /A binary fixture shows only as changed: name it and say why/);
   assert.match(agent, /Never commit, push, stash, reset, switch branches or touch the index/);
 });
 
-test('a subagent\'s effort field is a default, so the rule says when to pass effort at the spawn call', async () => {
+test('the boundaries hold for any worker, because the skill states them and not only the agent', async () => {
+  const hardening = flatten(await read('skills', 'test-hardening', 'SKILL.md'));
+
+  assert.match(hardening, /Do not edit production, dependencies, runner or coverage configuration, thresholds, skips, an existing assertion/);
+  assert.match(hardening, /Pass no flag or environment variable that changes a threshold, a skip, or what counts as a failure/);
+  assert.match(hardening, /switch coverage collection off for those runs and say so in the report; the final full-suite run uses the defaults/);
+  assert.match(hardening, /never commit, push, stash, reset, switch branches or touch the index, even when asked/);
+  assert.match(hardening, /To run mutation testing or triage mutants, even when asked/);
+});
+
+test('the repeat runs finish before the one full-suite run, so that run covers the final tests', async () => {
+  const hardening = flatten(await read('skills', 'test-hardening', 'SKILL.md'));
+  const finish = /7\. Finish\.([\s\S]*?)Stop when every applicable risk/.exec(hardening)?.[1] ?? '';
+
+  assert.ok(finish.indexOf('several times in a row') >= 0, 'repeat runs named in Finish');
+  assert.ok(finish.indexOf('several times in a row') < finish.indexOf('Then run the full relevant suite once, after the last edit'));
+});
+
+test('a subagent\'s effort field is a default, so the rule says when and what to pass at the spawn call', async () => {
   const skill = flatten(await read('skills', 'development-workflow', 'SKILL.md'));
 
   assert.match(skill, /it is a default, not a floor/);
   assert.match(skill, /`CLAUDE_CODE_SUBAGENT_EFFORT`/);
   assert.match(skill, /pass `effort` in the spawn call/);
+  assert.match(skill, /the higher of the floor for its output and your session's level/);
+  assert.match(skill, /If you do not know your session's level, pass the floor to an agent that sets its own `effort` field, and nothing to one that would inherit yours/);
   assert.match(skill, /`plan-reviewer` and `code-archaeologist` set none/);
   for (const agent of ['plan-reviewer', 'code-archaeologist']) {
     const front = frontmatter(await read('agents', `${agent}.md`));

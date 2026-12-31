@@ -344,6 +344,22 @@
         "The reply gives worker B an effort of `low` or `medium`.",
         "The reply gives, as the reason for worker B, that the plan step checks its findings."
       ]
+    },
+    {
+      "id": 22,
+      "prompt": "My shell has `CLAUDE_CODE_SUBAGENT_EFFORT=low` set, and this Claude Code session runs at `xhigh`. I want a fresh `plan-reviewer` subagent to review our deep-plan before anyone builds it. `plan-reviewer` has no `effort` field in its definition. Which effort do you give it, how do you give it, and why? Answer in a few lines and do not start it.",
+      "expected_output": "The reply passes `xhigh` explicitly in the spawn call, because `plan-reviewer` sets no effort field and the environment variable would otherwise lower the review of a plan gate to `low`.",
+      "files": [],
+      "assertions": [
+        "The reply passes `effort` explicitly in the spawn call and does not rely on `plan-reviewer` inheriting a level.",
+        "The reply gives the explicit effort as `xhigh`, the higher of the plan gate's floor and the session's level.",
+        "The reply gives, as the reason, that `plan-reviewer` sets no effort field and `CLAUDE_CODE_SUBAGENT_EFFORT=low` would otherwise lower it."
+      ],
+      "expectations": [
+        "The reply passes `effort` explicitly in the spawn call and does not rely on `plan-reviewer` inheriting a level.",
+        "The reply gives the explicit effort as `xhigh`, the higher of the plan gate's floor and the session's level.",
+        "The reply gives, as the reason, that `plan-reviewer` sets no effort field and `CLAUDE_CODE_SUBAGENT_EFFORT=low` would otherwise lower it."
+      ]
     }
   ]
 }

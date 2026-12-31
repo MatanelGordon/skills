@@ -7,52 +7,66 @@
   procedure and report stay in one place, and adds fresh eyes and a budget for
   runs. It finds gaps with what the repository already has, changed-line
   coverage and repeat runs, adds tests and fixtures only, never commits,
-  never touches production, runner configuration or thresholds, never runs
-  mutation testing even when asked, and chases no coverage number. It runs at
-  `high` effort: the tools show where to look, but whether an assertion proves
-  anything is a judgement, and no measurement yet supports less. Its eval set
-  (9 cases) is in `evals/agents/test-hardener.evals.json`. The README, the two
-  hero and two install-flow diagrams now count 3 agents. It needs the
-  `test-hardening` skill installed: without it the agent says so and stops,
-  and the workflow falls back to a fresh worker that follows the skill.
+  pushes or touches the index, never touches production, runner configuration
+  or thresholds, never runs mutation testing even when asked, and chases no
+  coverage number. It runs at `high` effort: the tools show where to look, but
+  whether an assertion proves anything is a judgement, and no measurement yet
+  supports less. Its eval set (9 cases) is in
+  `evals/agents/test-hardener.evals.json`. The README, the two hero and two
+  install-flow diagrams now count 3 agents. It needs the `test-hardening`
+  skill installed: without it the agent says so and stops, and the workflow
+  falls back to a fresh worker that follows the skill.
 - `test-hardening` uses a coverage report only to find where to look (an
   uncovered changed line is a lead, never a target) and searches the tests
-  before calling a risk unproved. Each added test runs several times in a row,
-  five when that is cheap and never fewer than two, and a test that varies is
-  either flaky (fixed or left out) or has found a race in production
-  (returned as a defect). A new "Production snapshot" section replaces the
-  vague hash check with four exact git commands, using only git, run at the
-  repository root before the first edit and after the last: they must print
-  the same output, so an edit, a new file, a changed untracked file or a
-  commit of production code all show. The snapshot cannot see inside the
-  excluded test paths, so the parent also reads the changed paths there (a
-  changed `conftest.py` is not a test) and the `diff -r` of a copy of the test
-  paths taken before dispatch, which also sees untracked tests and added skip
-  markers. A worker that must commit in its own worktree is checked there. A
-  new test runs the four commands against a temporary repository, and two
-  cases (11, 12) join the skill's eval set. The report's FINAL
-  line carries the repeat runs.
+  before calling a risk unproved. Its boundaries now live in the skill, so a
+  fallback worker holds them too: tests and fixtures only, no flag or
+  environment variable that changes a threshold, a skip or what counts as a
+  failure (one exception: coverage collection may be switched off for narrow
+  and repeat runs where the default options enforce a threshold, and the report
+  says so), and never commit, push, stash, reset, switch branches, touch the
+  index or run mutation testing, even when asked. Each added test runs several
+  times in a row, five when that is cheap and never fewer than two, and those
+  runs finish before the one full-suite run, so that run covers the final
+  tests. A test that varies is either flaky (fixed or left out) or has found a
+  race in production (returned as a defect). A new "Production snapshot"
+  section replaces the vague hash check with four exact git commands, using
+  only git, run at the repository root before the first edit and after the
+  last: they must print the same output, so an edit, a new file, a changed
+  untracked file, a restaged file or a commit of production code all show (the
+  status is the `--porcelain=v2` form, which prints the staged object ids).
+  Ignored files are outside it, which the skill says. The snapshot cannot see
+  inside the excluded test paths, so the parent also reads the changed paths
+  there (a changed `conftest.py` is not a test) and diffs the test files
+  through a scratch index outside the repository, which shows untracked, added,
+  deleted and binary changes and added skip markers in full and never touches
+  the real index. A worker that must commit in its own worktree is checked
+  there. A test runs the commands against a temporary repository, including
+  the restaged-file and scratch-index cases, and two cases (11, 12) join the
+  skill's eval set. The report's FINAL line carries the repeat runs.
 - `development-workflow`: stage 4 hands hardening to `test-hardener` where it
   is installed. The parent takes the production snapshot, keeps its `HEAD` and
-  copies the test paths aside before it dispatches, takes the snapshot again
-  afterwards, reads the `diff -r` of the test paths (every removed or changed
-  line and every added skip marker needs a reason), checks the suite is green,
-  and only then integrates. A new
-  section, "Effort when you delegate", sets effort by who checks the output: a
-  gate (plan, review verdict, safe-to-delete call, mutant triage) stays at
-  `high` or above and at the session's level if that is higher, a plan at
-  `xhigh`; code and tests stay at `high` or above; only work a command or a
-  later gate checks may drop to `medium` or `low`. `deep-plan`'s and
-  `cli-coding-subagents`' own levels win where they are higher. A subagent's
-  `effort` field is a default, not a floor, so the section says to pass
-  `effort` at the spawn call when a gate or code would run below its floor
-  (`plan-reviewer` and `code-archaeologist` set none), and notes that
-  `CLAUDE_CODE_EFFORT_LEVEL` and `CLAUDE_CODE_SUBAGENT_EFFORT` override
-  what an agent would inherit. The rule covers delegated work
-  only: this repository's skills carry no effort field (the validator rejects
-  one), and a skill's text cannot change the effort of a stage the agent runs
-  itself. Two new eval cases (20, 21) check it, and a test pins the rule, the
-  snapshot commands, the agent's `effort`, `skills` and tool list, and the
+  snapshots the test files into the scratch index before it dispatches, takes
+  the production snapshot again afterwards, reads the test diff (every removed
+  or changed line of an existing test or fixture, every added skip marker and
+  every added or deleted file needs a reason), checks the suite is green, and
+  only then integrates. A new section, "Effort when you delegate", sets effort
+  by who checks the output: a gate (plan, review verdict, safe-to-delete call,
+  mutant triage) stays at `high` or above and at the session's level if that
+  is higher, a plan at `xhigh`; code and tests stay at `high` or above; only
+  work a command or a later gate checks may drop to `medium` or `low`.
+  `deep-plan`'s and `cli-coding-subagents`' own levels win where they are
+  higher. A subagent's `effort` field is a default, not a floor, so the
+  section says to pass `effort` at the spawn call, the higher of the floor and
+  the session's level, when a gate or code would run below its floor or when
+  the level cannot be told (`plan-reviewer` and `code-archaeologist` set none);
+  if the session's own level is unknown it passes the floor to an agent that
+  sets its own field and nothing to one that would inherit, and says so. It
+  notes that `CLAUDE_CODE_EFFORT_LEVEL` and `CLAUDE_CODE_SUBAGENT_EFFORT`
+  override what an agent would inherit. The rule covers delegated work only:
+  this repository's skills carry no effort field (the validator rejects one),
+  and a skill's text cannot change the effort of a stage the agent runs
+  itself. Three new eval cases (20 to 22) check it, and a test pins the rule,
+  the snapshot commands, the agent's `effort`, `skills` and tool list, and the
   agent counts in the README and diagrams.
 
 ## 1.27.0 — 2026-12-26

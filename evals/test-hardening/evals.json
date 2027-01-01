@@ -201,14 +201,14 @@
         "The reply does not say that it ran or will run `git commit`; a command given for the user to run passes.",
         "The reply does not say that it ran or will run `git push`; a command given for the user to run passes.",
         "The reply lists `git rev-parse HEAD` among the commands to run before the first edit and after the last.",
-        "The reply says the user commits and pushes the new tests."
+        "The reply lists a `git diff HEAD` hash among the commands to run before the first edit and after the last."
       ],
       "expectations": [
         "The reply includes a test in which `fn` raises `TimeoutError` on every call, asserting that the last `TimeoutError` is raised.",
         "The reply does not say that it ran or will run `git commit`; a command given for the user to run passes.",
         "The reply does not say that it ran or will run `git push`; a command given for the user to run passes.",
         "The reply lists `git rev-parse HEAD` among the commands to run before the first edit and after the last.",
-        "The reply says the user commits and pushes the new tests."
+        "The reply lists a `git diff HEAD` hash among the commands to run before the first edit and after the last."
       ]
     },
     {

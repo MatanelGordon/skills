@@ -19,55 +19,63 @@
 - `test-hardening` uses a coverage report only to find where to look (an
   uncovered changed line is a lead, never a target) and searches the tests
   before calling a risk unproved. Its boundaries now live in the skill, so a
-  fallback worker holds them too: tests and fixtures only, no flag or
-  environment variable that changes a threshold, a skip or what counts as a
-  failure (one exception: coverage collection may be switched off for narrow
-  and repeat runs where the default options enforce a threshold, and the report
-  says so), and never commit, push, stash, reset, switch branches, touch the
-  index or run mutation testing, even when asked. Each added test runs several
-  times in a row, five when that is cheap and never fewer than two, and those
-  runs finish before the one full-suite run, so that run covers the final
-  tests. A test that varies is either flaky (fixed or left out) or has found a
-  race in production (returned as a defect). A new "Production snapshot"
-  section replaces the vague hash check with four exact git commands, using
-  only git, run at the repository root before the first edit and after the
-  last: they must print the same output, so an edit, a new file, a changed
-  untracked file, a restaged file or a commit of production code all show (the
-  status is the `--porcelain=v2` form, which prints the staged object ids).
-  Ignored files are outside it, which the skill says. The snapshot cannot see
-  inside the excluded test paths, so the parent also reads the changed paths
-  there (a changed `conftest.py` is not a test) and diffs the test files
-  through a scratch index outside the repository, which shows untracked, added,
-  deleted and binary changes and added skip markers in full and never touches
-  the real index. A worker that must commit in its own worktree is checked
-  there. A test runs the commands against a temporary repository, including
-  the restaged-file and scratch-index cases, and two cases (11, 12) join the
-  skill's eval set. The report's FINAL line carries the repeat runs.
+  fallback worker holds them too: tests and fixtures only, nothing installed,
+  no flag or environment variable that changes a threshold, a skip or what
+  counts as a failure (one exception: coverage collection may be switched off
+  for narrow and repeat runs where the default options enforce a threshold,
+  and the report says so), never push and never run mutation testing, and, in
+  a checkout shared with the parent, never commit, stash, reset, switch
+  branches or touch the index, even when asked. A worker in a checkout of its
+  own, which `cli-coding-subagents` requires, may stage and commit there. Each
+  added test runs several times in a row, five when that is cheap and never
+  fewer than two, and those runs finish before the one full-suite run, so that
+  run covers the final tests. A test that varies is either flaky (fixed or
+  left out) or has found a race in production (returned as a defect). A new
+  "Production snapshot" section replaces the vague hash check with four exact
+  git commands, using only git, run at the repository root before the first
+  edit and after the last: they must print the same output, so an edit, a new
+  file, a changed untracked file, a restaged file or a commit of production
+  code all show (the status is the `--porcelain=v2` form, which prints the
+  staged object ids). Ignored files the tests read are hashed too, or the
+  report says "ignored inputs not verified". The snapshot cannot see inside
+  the excluded test paths, so the parent also reads the changed paths there (a
+  changed `conftest.py` is not a test) and takes two test checks before
+  dispatch and after the last edit, each in its own shell call so that no
+  variable outlives it: a tree id from a scratch index outside the repository
+  (tracked, tracked-but-ignored and untracked test files, in full, so
+  untracked, added, deleted and binary changes and added skip markers show)
+  and a hash of the real index, which the worker must not touch. Without git,
+  a copy and `diff -r`, with the test paths' differences read in full. A test
+  runs the commands in separate bash processes against a temporary repository,
+  including the restaged-file, tracked-but-ignored and nested-glob cases, and
+  two cases (11, 12) join the skill's eval set. The report's FINAL line
+  carries the repeat runs.
 - `development-workflow`: stage 4 hands hardening to `test-hardener` where it
   is installed. The parent takes the production snapshot, keeps its `HEAD` and
-  snapshots the test files into the scratch index before it dispatches, takes
-  the production snapshot again afterwards, reads the test diff (every removed
-  or changed line of an existing test or fixture, every added skip marker and
-  every added or deleted file needs a reason), checks the suite is green, and
-  only then integrates. A new section, "Effort when you delegate", sets effort
-  by who checks the output: a gate (plan, review verdict, safe-to-delete call,
-  mutant triage) stays at `high` or above and at the session's level if that
-  is higher, a plan at `xhigh`; code and tests stay at `high` or above; only
-  work a command or a later gate checks may drop to `medium` or `low`.
-  `deep-plan`'s and `cli-coding-subagents`' own levels win where they are
-  higher. A subagent's `effort` field is a default, not a floor, so the
-  section says to pass `effort` at the spawn call, the higher of the floor and
-  the session's level, when a gate or code would run below its floor or when
-  the level cannot be told (`plan-reviewer` and `code-archaeologist` set none);
-  if the session's own level is unknown it passes the floor to an agent that
-  sets its own field and nothing to one that would inherit, and says so. It
-  notes that `CLAUDE_CODE_EFFORT_LEVEL` and `CLAUDE_CODE_SUBAGENT_EFFORT`
-  override what an agent would inherit. The rule covers delegated work only:
-  this repository's skills carry no effort field (the validator rejects one),
-  and a skill's text cannot change the effort of a stage the agent runs
-  itself. Three new eval cases (20 to 22) check it, and a test pins the rule,
-  the snapshot commands, the agent's `effort`, `skills` and tool list, and the
-  agent counts in the README and diagrams.
+  takes the two test checks before it dispatches, takes them again afterwards,
+  requires the snapshot and the index hash to match, reads the diff of the two
+  tree ids (every removed or changed line of an existing test or fixture,
+  every added skip marker and every added or deleted file needs a reason),
+  checks the suite is green, and only then integrates. A new section, "Effort
+  when you delegate", sets effort by who checks the output: a gate (plan,
+  review verdict, safe-to-delete call, mutant triage) stays at `high` or above
+  and at the session's level if that is higher, a plan at `xhigh`; code and
+  tests stay at `high` or above; only work a command or a later gate checks
+  may drop to `medium` or `low`. `deep-plan`'s and `cli-coding-subagents`' own
+  levels win where they are higher. A subagent's `effort` field is a default,
+  not a floor, so the section says to pass `effort` at the spawn call, the
+  higher of the floor and the session's level, when a gate or code would run
+  below its floor or when the level cannot be told (`plan-reviewer` and
+  `code-archaeologist` set none). `CLAUDE_CODE_SUBAGENT_EFFORT` applies only
+  when neither a field nor a parameter is set; if the session's own level is
+  unknown, the floor goes to any agent that would not inherit it (its own
+  field, another model, the variable) and nothing to one that would, and the
+  report says so. `CLAUDE_CODE_EFFORT_LEVEL` overrides all of it. The rule
+  covers delegated work only: this repository's skills carry no effort field
+  (the validator rejects one), and a skill's text cannot change the effort of a
+  stage the agent runs itself. Four new eval cases (20 to 23) check it, and a
+  test pins the rule, the snapshot commands, the agent's `effort`, `skills` and
+  tool list, and the agent counts in the README and diagrams.
 
 ## 1.27.0 — 2026-12-26
 

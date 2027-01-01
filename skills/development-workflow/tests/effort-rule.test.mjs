@@ -69,8 +69,9 @@ test('stage 4 snapshots production before and after the worker, and the skill de
 
   assert.match(workflow, /hand it to the `test-hardener` agent where it is installed/);
   assert.match(workflow, /take the production snapshot defined in `test-hardening` and keep its `HEAD`,/);
-  assert.match(workflow, /and snapshot the test files into the scratch index it describes, dispatch, take the production snapshot again/);
-  assert.match(workflow, /every removed or changed line of an existing test or fixture, every added skip marker and every added or deleted file needs a reason/);
+  assert.match(workflow, /take its two test checks \(a scratch-index tree id and the index hash\), dispatch, then take the snapshot and both checks again/);
+  assert.match(workflow, /nothing was committed and the index is untouched/);
+  assert.match(workflow, /`git diff` of the two tree ids, where every removed or changed line of an existing test or fixture, every added skip marker and every added or deleted file needs a reason/);
   assert.match(workflow, /a changed `conftest\.py` or helper is not a test/);
   assert.match(workflow, /Only then integrate the additions/);
   assert.match(hardeningRaw, /^## Production snapshot$/m);
@@ -84,7 +85,14 @@ test('stage 4 snapshots production before and after the worker, and the skill de
   assert.doesNotMatch(hardening, /sha256sum|xargs/);
   assert.match(hardening, /a file restaged with other content shows even when its working-tree content is the same/);
   assert.match(hardening, /The snapshot leaves ignored files out: when the tests read one \(a `\.env`, a local config\), hash it before and after too/);
-  assert.match(hardening, /snapshots the test files themselves into a scratch index outside the repository/);
+  assert.match(hardening, /stores the test files in a scratch index outside the repository and prints a tree id/);
+  assert.match(hardening, /lists tracked files from the real index too, so a tracked file that is also ignored is not missed/);
+  assert.match(hardening, /each command in its own shell call: they share nothing, so no variable outlives a call/);
+  assert.match(hardening, /The second hashes the real index, which the worker must not touch/);
+  assert.match(hardening, /write "ignored inputs not verified" in the report's production check/);
+  assert.match(hardening, /may stage and commit there: the commit and index bans are for a checkout shared with the parent/);
+  assert.match(hardening, /differences under the test paths are read in full, opening every file that `diff` lists as present on one side only/);
+  assert.doesNotMatch(hardeningRaw.slice(hardeningRaw.indexOf('## Production snapshot')), /\bexport\b/);
   assert.match(hardening, /A binary fixture shows only as changed: name it and say why/);
   assert.match(agent, /Never commit, push, stash, reset, switch branches or touch the index/);
 });
@@ -95,7 +103,8 @@ test('the boundaries hold for any worker, because the skill states them and not 
   assert.match(hardening, /Do not edit production, dependencies, runner or coverage configuration, thresholds, skips, an existing assertion/);
   assert.match(hardening, /Pass no flag or environment variable that changes a threshold, a skip, or what counts as a failure/);
   assert.match(hardening, /switch coverage collection off for those runs and say so in the report; the final full-suite run uses the defaults/);
-  assert.match(hardening, /never commit, push, stash, reset, switch branches or touch the index, even when asked/);
+  assert.match(hardening, /In a checkout shared with the parent, never commit, stash, reset, switch branches or touch the index, and wherever you run, never push, even when asked/);
+  assert.match(hardening, /Install nothing: no new dependency, plugin or tool/);
   assert.match(hardening, /To run mutation testing or triage mutants, even when asked/);
 });
 
@@ -114,7 +123,8 @@ test('a subagent\'s effort field is a default, so the rule says when and what to
   assert.match(skill, /`CLAUDE_CODE_SUBAGENT_EFFORT`/);
   assert.match(skill, /pass `effort` in the spawn call/);
   assert.match(skill, /the higher of the floor for its output and your session's level/);
-  assert.match(skill, /If you do not know your session's level, pass the floor to an agent that sets its own `effort` field, and nothing to one that would inherit yours/);
+  assert.match(skill, /`CLAUDE_CODE_SUBAGENT_EFFORT` applies only when neither a field nor a parameter is set/);
+  assert.match(skill, /If you do not know your session's level, pass the floor to any agent that would not inherit it \(one that sets its own `effort` field, runs on another model, or runs under `CLAUDE_CODE_SUBAGENT_EFFORT`\), and nothing to one that would inherit yours/);
   assert.match(skill, /`plan-reviewer` and `code-archaeologist` set none/);
   for (const agent of ['plan-reviewer', 'code-archaeologist']) {
     const front = frontmatter(await read('agents', `${agent}.md`));

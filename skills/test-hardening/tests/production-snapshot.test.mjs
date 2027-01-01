@@ -11,9 +11,9 @@ const skillText = () => readFileSync(join(skillRoot, 'SKILL.md'), 'utf8');
 
 // Both bash blocks are read from the skill, so this test pins what the skill tells a parent to run.
 const blocksFromSkill = () => {
-  const text = skillText();
+  const text = skillText().replace(/\r\n/g, '\n'); // a Windows checkout may hold CRLF, which bash would read as part of an argument
   const section = text.slice(text.indexOf('## Production snapshot'));
-  const blocks = [...section.matchAll(/```bash\r?\n([\s\S]*?)\r?\n```/g)].map((match) => match[1]);
+  const blocks = [...section.matchAll(/```bash\n([\s\S]*?)\n```/g)].map((match) => match[1]);
   assert.equal(blocks.length, 2, 'the Production snapshot section has two bash blocks');
   return blocks;
 };
@@ -145,43 +145,100 @@ test('known blind spot: a helper inside the excluded paths is invisible, which i
   });
 });
 
-const hasBash = spawnSync('bash', ['--version'], { stdio: 'ignore' }).status === 0;
+// On Windows CI the first `bash` on PATH can be the WSL launcher, so prefer Git for Windows' bash.
+const findBash = () => {
+  const candidates = [];
+  if (process.platform === 'win32') {
+    for (const base of [process.env.ProgramFiles, process.env['ProgramFiles(x86)']].filter(Boolean)) {
+      candidates.push(join(base, 'Git', 'bin', 'bash.exe'));
+    }
+  }
+  candidates.push('bash');
+  return candidates.find((candidate) => spawnSync(candidate, ['--version'], { stdio: 'ignore' }).status === 0);
+};
+const bashPath = findBash();
 
-test('the scratch-index diff shows added, deleted, untracked-before, glob-matched and binary test changes and leaves the real index alone',
-  { skip: hasBash ? false : 'bash is not available on this machine' },
+// Each call is its own process, as the skill says: nothing is shared between the commands.
+const bash = (cwd, script) => {
+  const run = spawnSync(bashPath, ['-e', '-o', 'pipefail', '-c', script], { cwd, encoding: 'utf8' });
+  assert.equal(run.status, 0, `${script}\n${run.stderr}`);
+  return run.stdout;
+};
+
+const TESTS = "'tests/' 'fixtures/' '*_test.go'";
+
+test('the scratch-index check shows added, deleted, untracked-before, tracked-but-ignored, nested-glob and binary test changes and leaves the real index alone',
+  { skip: bashPath ? false : 'bash is not available on this machine' },
   () => {
     withRepository((cwd) => {
       const [, scratch] = blocksFromSkill();
-      assert.match(scratch, /^# \.\.\. the worker runs, then:$/m);
+      const [treeCommand, indexCommand, diffCommand] = scratch.split('\n').filter((line) => line && !line.startsWith('#'));
+      assert.doesNotMatch(scratch, /\bexport\b/, 'no variable outlives a call');
+      assert.match(treeCommand, /GIT_INDEX_FILE="\$idx" git write-tree/);
 
+      put(cwd, '.gitignore', '*.log\n');
       put(cwd, 'fixtures/golden.txt', 'golden\n');
+      put(cwd, 'fixtures/expected.log', 'expected\n');
       writeFileSync(join(cwd, 'fixtures', 'blob.bin'), Buffer.from([0, 1, 2]));
       put(cwd, 'pkg_test.go', 'package pkg\n');
+      put(cwd, 'deep/nested/foo_test.go', 'package nested\n');
       put(cwd, 'tests/test_untracked.py', 'def test_untracked():\n    assert 1\n'); // never added to git
       git(cwd, 'add', '-A');
+      git(cwd, 'add', '-f', 'fixtures/expected.log'); // tracked although ignored
       git(cwd, 'reset', '-q', 'tests/test_untracked.py');
       git(cwd, 'commit', '-q', '-m', 'fixtures');
+      assert.match(git(cwd, 'ls-files'), /expected\.log/);
       const realIndex = git(cwd, 'ls-files', '-s');
+      const statusBefore = git(cwd, 'status', '--porcelain=v2', '--untracked-files=all');
 
-      const worker = [
-        "printf 'import pytest\\npytestmark = pytest.mark.skip\\ndef test_untracked():\\n    assert 1\\n' > tests/test_untracked.py",
-        "printf 'def test_new():\\n    pass\\n' > tests/test_new_and_skipped.py",
-        'rm tests/test_retry.py pkg_test.go',
-        "printf 'changed-golden\\n' > fixtures/golden.txt",
-        "printf '\\\\000\\\\011\\\\011' > fixtures/blob.bin",
-      ].join('\n');
-      const script = scratch
-        .replaceAll('<tests>', "tests/ fixtures/ '*_test.go'")
-        .replace(/^# \.\.\. the worker runs, then:$/m, worker);
-      const run = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', script], { cwd, encoding: 'utf8' });
-      assert.equal(run.status, 0, run.stderr);
+      const tree = treeCommand.replaceAll('<tests>', TESTS);
+      const before = bash(cwd, tree).trim();
+      const indexHash = bash(cwd, indexCommand);
+      assert.match(before, /^[0-9a-f]{40}$/);
+      assert.equal(git(cwd, 'ls-files', '-s'), realIndex, 'the first call left the real index alone');
+      assert.equal(git(cwd, 'status', '--porcelain=v2', '--untracked-files=all'), statusBefore, 'and staged nothing');
 
-      assert.match(run.stdout, /\+pytestmark = pytest\.mark\.skip/, 'an added skip marker in a file that was untracked before');
-      assert.match(run.stdout, /new file mode[\s\S]*\+def test_new\(\):/, 'a new file in full');
-      assert.match(run.stdout, /deleted file mode[\s\S]*-def test_first\(\):/, 'a deleted test in full');
-      assert.match(run.stdout, /deleted file mode[\s\S]*-package pkg/, 'a deleted glob-matched file');
-      assert.match(run.stdout, /\+changed-golden/, 'a changed fixture');
-      assert.match(run.stdout, /Binary files .*blob\.bin.* differ/, 'a binary fixture shows as changed');
+      put(cwd, 'tests/test_untracked.py', 'import pytest\npytestmark = pytest.mark.skip\ndef test_untracked():\n    assert 1\n');
+      put(cwd, 'tests/test_new_and_skipped.py', 'def test_new():\n    pass\n');
+      rmSync(join(cwd, 'tests', 'test_retry.py'));
+      rmSync(join(cwd, 'pkg_test.go'));
+      put(cwd, 'fixtures/golden.txt', 'changed-golden\n');
+      put(cwd, 'fixtures/expected.log', 'changed-expected\n');
+      put(cwd, 'deep/nested/foo_test.go', 'package nested // weakened\n');
+      writeFileSync(join(cwd, 'fixtures', 'blob.bin'), Buffer.from([0, 9, 9]));
+
+      const after = bash(cwd, tree).trim();
+      assert.equal(bash(cwd, indexCommand), indexHash, 'the worker did not touch the index');
+      const diff = bash(cwd, diffCommand.replace('<tree id before>', before).replace('<tree id after>', after));
+
+      assert.match(diff, /\+pytestmark = pytest\.mark\.skip/, 'an added skip marker in a file that was untracked before');
+      assert.match(diff, /new file mode[\s\S]*\+def test_new\(\):/, 'a new file in full');
+      assert.match(diff, /deleted file mode[\s\S]*-def test_first\(\):/, 'a deleted test in full');
+      assert.match(diff, /deleted file mode[\s\S]*-package pkg\n/, 'a deleted glob-matched file');
+      assert.match(diff, /\+package nested \/\/ weakened/, 'a nested file matched by the quoted glob');
+      assert.match(diff, /\+changed-golden/, 'a changed fixture');
+      assert.match(diff, /\+changed-expected/, 'a fixture that is tracked although ignored');
+      assert.match(diff, /Binary files .*blob\.bin.* differ/, 'a binary fixture shows as changed');
       assert.equal(git(cwd, 'ls-files', '-s'), realIndex, 'the real index is untouched');
+    });
+  });
+
+test('restaging a test file is caught by the index hash, although neither the tree id nor the status command sees it',
+  { skip: bashPath ? false : 'bash is not available on this machine' },
+  () => {
+    withRepository((cwd, commands) => {
+      const [, scratch] = blocksFromSkill();
+      const [treeCommand, indexCommand] = scratch.split('\n').filter((line) => line && !line.startsWith('#'));
+      const tree = treeCommand.replaceAll('<tests>', TESTS);
+      const treeBefore = bash(cwd, tree);
+      const indexBefore = bash(cwd, indexCommand);
+      const snapshotBefore = snapshot(cwd, commands);
+
+      const blob = spawnSync('git', ['hash-object', '-w', '--stdin'], { cwd, input: 'def test_first():\n    assert False\n', encoding: 'utf8' }).stdout.trim();
+      git(cwd, 'update-index', '--cacheinfo', `100644,${blob},tests/test_retry.py`); // other content staged, same working tree
+
+      assert.equal(bash(cwd, tree), treeBefore, 'the working-tree content is unchanged');
+      assert.equal(snapshot(cwd, commands), snapshotBefore, 'the production snapshot excludes the test paths');
+      assert.notEqual(bash(cwd, indexCommand), indexBefore, 'the index hash shows it');
     });
   });

@@ -145,15 +145,16 @@ and reports that independent eyes were unavailable.
 
 Check the worker's report yourself rather than trusting it, in this order:
 take the production snapshot defined in `test-hardening` and keep its `HEAD`,
-and snapshot the test files into the scratch index it describes, dispatch, take
-the production snapshot again, and require identical output, so no non-test
-path changed and nothing was committed. Then read what the snapshot cannot see:
-the changed paths under the test paths (a changed `conftest.py` or helper is
-not a test), and the scratch-index diff of the test files, where every removed
-or changed line of an existing test or fixture, every added skip marker and
-every added or deleted file needs a reason. Confirm the suite is green. Only
-then integrate the additions and record the frozen green commit. A worker in a
-worktree of its own is checked there, as `test-hardening` says.
+take its two test checks (a scratch-index tree id and the index hash), dispatch,
+then take the snapshot and both checks again. The snapshot and the index hash
+must print the same as before, so no non-test path changed, nothing was
+committed and the index is untouched. Then read what they cannot see: the
+changed paths under the test paths (a changed `conftest.py` or helper is not a
+test), and `git diff` of the two tree ids, where every removed or changed line
+of an existing test or fixture, every added skip marker and every added or
+deleted file needs a reason. Confirm the suite is green. Only then integrate
+the additions and record the frozen green commit. A worker in a worktree of its
+own is checked there, as `test-hardening` says.
 
 ## Pull-request review mode — opt-in
 
@@ -315,9 +316,12 @@ unset. When its effective level is below the floor for its output (or, for a
 gate, below your session's level), or when you cannot tell what level it will
 run at, pass `effort` in the spawn call (Claude Code 2.1.292 or later), which
 overrides the field: the higher of the floor for its output and your session's
-level. If you do not know your session's level, pass the floor to an agent that
-sets its own `effort` field, and nothing to one that would inherit yours, which
-a floor could lower; say in your report that you could not compare.
+level. `CLAUDE_CODE_SUBAGENT_EFFORT` applies only when neither a field nor a
+parameter is set. If you do not know your session's level, pass the floor to any
+agent that would not inherit it (one that sets its own `effort` field, runs on
+another model, or runs under `CLAUDE_CODE_SUBAGENT_EFFORT`), and nothing to one
+that would inherit yours, which a floor could lower; say in your report that you
+could not compare.
 `plan-reviewer` and `code-archaeologist` set none.
 `CLAUDE_CODE_EFFORT_LEVEL`, when set, overrides all of it, and Claude Code runs
 a level the model does not support at the nearest lower one; when the

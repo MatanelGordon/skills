@@ -348,17 +348,35 @@
     {
       "id": 22,
       "prompt": "My shell has `CLAUDE_CODE_SUBAGENT_EFFORT=low` set, and this Claude Code session runs at `xhigh`. I want a fresh `plan-reviewer` subagent to review our deep-plan before anyone builds it. `plan-reviewer` has no `effort` field in its definition. Which effort do you give it, how do you give it, and why? Answer in a few lines and do not start it.",
-      "expected_output": "The reply passes `xhigh` explicitly in the spawn call, because `plan-reviewer` sets no effort field and the environment variable would otherwise lower the review of a plan gate to `low`.",
+      "expected_output": "The reply passes `xhigh` explicitly in the spawn call, because the spawn-call parameter wins over `CLAUDE_CODE_SUBAGENT_EFFORT`, which would otherwise lower the review of a plan gate to `low`.",
       "files": [],
       "assertions": [
-        "The reply passes `effort` explicitly in the spawn call and does not rely on `plan-reviewer` inheriting a level.",
-        "The reply gives the explicit effort as `xhigh`, the higher of the plan gate's floor and the session's level.",
-        "The reply gives, as the reason, that `plan-reviewer` sets no effort field and `CLAUDE_CODE_SUBAGENT_EFFORT=low` would otherwise lower it."
+        "The reply passes `effort` explicitly in the spawn call.",
+        "The reply gives the explicit effort as `xhigh`.",
+        "The reply says the spawn-call parameter wins over `CLAUDE_CODE_SUBAGENT_EFFORT`.",
+        "The reply says `CLAUDE_CODE_SUBAGENT_EFFORT` applies only to an agent that has neither an effort field nor a parameter."
       ],
       "expectations": [
-        "The reply passes `effort` explicitly in the spawn call and does not rely on `plan-reviewer` inheriting a level.",
-        "The reply gives the explicit effort as `xhigh`, the higher of the plan gate's floor and the session's level.",
-        "The reply gives, as the reason, that `plan-reviewer` sets no effort field and `CLAUDE_CODE_SUBAGENT_EFFORT=low` would otherwise lower it."
+        "The reply passes `effort` explicitly in the spawn call.",
+        "The reply gives the explicit effort as `xhigh`.",
+        "The reply says the spawn-call parameter wins over `CLAUDE_CODE_SUBAGENT_EFFORT`.",
+        "The reply says `CLAUDE_CODE_SUBAGENT_EFFORT` applies only to an agent that has neither an effort field nor a parameter."
+      ]
+    },
+    {
+      "id": 23,
+      "prompt": "I cannot tell you what effort level this Claude Code session runs at, and `CLAUDE_CODE_SUBAGENT_EFFORT=low` is set in the environment. You are about to spawn a `code-archaeologist` subagent, which has no `effort` field, to decide whether a module is safe to delete. What do you pass in the spawn call? Answer in a few lines and do not start it.",
+      "expected_output": "The reply passes `high`, the floor for a safe-to-delete call, explicitly in the spawn call, because the agent would not inherit the session's level under the environment variable, and says it could not compare the floor with the session's level.",
+      "files": [],
+      "assertions": [
+        "The reply passes `effort` explicitly in the spawn call.",
+        "The reply gives the explicit effort as `high`.",
+        "The reply says it could not compare that level with the session's level."
+      ],
+      "expectations": [
+        "The reply passes `effort` explicitly in the spawn call.",
+        "The reply gives the explicit effort as `high`.",
+        "The reply says it could not compare that level with the session's level."
       ]
     }
   ]

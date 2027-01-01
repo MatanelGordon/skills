@@ -45,7 +45,8 @@ procedure directly and does not dispatch another copy of itself.
    or small fault it detects.
 5. **Edit tests/fixtures only.** Do not edit production, dependencies, runner
    or coverage configuration, thresholds, skips, an existing assertion,
-   unrelated snapshots, or generated files. Pass no flag or environment
+   unrelated snapshots, or generated files. Install nothing: no new
+   dependency, plugin or tool. Pass no flag or environment
    variable that changes a threshold, a skip, or what counts as a failure. One
    exception: where the repository's default options enforce a coverage
    threshold that fails every narrow or repeat run, switch coverage collection
@@ -55,9 +56,11 @@ procedure directly and does not dispatch another copy of itself.
    red proof, use a scratch copy/worktree or the known pre-fix commit, introduce
    only the named fault there, observe failure, then discard it. Never hand-
    mutate the feature checkout. Take the [production snapshot](#production-snapshot)
-   before the first edit and after the last, and never commit, push, stash,
-   reset, switch branches or touch the index, even when asked: the parent
-   integrates.
+   before the first edit and after the last. In a checkout shared with the
+   parent, never commit, stash, reset, switch branches or touch the index, and
+   wherever you run, never push, even when asked: the parent integrates. (A
+   worker in a checkout of its own is the exception the snapshot section
+   names.)
    If tests in a scratch worktree start or reach a server, claim its ports first
    with `development-workflow`'s `worktree-ports.mjs` (in that skill's
    `scripts/`), start servers on that block and point the tests at it, so the
@@ -98,40 +101,47 @@ output that the tests write into the tree, untracked and not ignored, is
 excluded by name too and named in the report. The first command pins the
 commit: the parent records `HEAD` before dispatch and rejects any other. The
 snapshot leaves ignored files out: when the tests read one (a `.env`, a local
-config), hash it before and after too, or name it in the report.
+config), hash it before and after too, and where you cannot, write "ignored
+inputs not verified" in the report's production check.
 
 The snapshot cannot see inside the excluded paths, and a changed `conftest.py`,
 setup file or test helper can make failing tests pass. So the parent also lists
 every changed or added path under them and reads each one that is not a test
-or fixture. To catch a weakened test, the parent snapshots the test files
-themselves into a scratch index outside the repository and reads the diff
-afterwards. `<tests>` here is all the locations, space-separated and without
-the `':!'`. It sees untracked, added and deleted files in full, which a plain
-`git diff` does not, and the real index is never touched.
+or fixture. To catch a weakened test and a restaged one, it also takes the two
+checks below before dispatch and again after the last edit, each command in its
+own shell call: they share nothing, so no variable outlives a call. `<tests>`
+here is all the locations, each quoted and space-separated, without the `':!'`
+(`tests/ '*_test.go'`; an unquoted glob is expanded by the shell). The first
+command stores the test files in a scratch index outside the repository and
+prints a tree id. It lists tracked files from the real index too, so a tracked
+file that is also ignored is not missed, and it shows untracked, added and
+deleted files in full, which a plain `git diff` does not. The second hashes the
+real index, which the worker must not touch: its two outputs must match. The
+tree ids are read back as literals. `git write-tree` leaves unreferenced
+objects in the object database, which `git gc` removes.
 
 ```bash
-export GIT_INDEX_FILE="$(mktemp -u)"
-git ls-files -z -o --exclude-standard -- <tests> | git update-index -z --add --remove --stdin
-before=$(git write-tree)
-# ... the worker runs, then:
-rm -f "$GIT_INDEX_FILE"
-git ls-files -z -o --exclude-standard -- <tests> | git update-index -z --add --remove --stdin
-git diff --no-renames "$before" "$(git write-tree)"
-unset GIT_INDEX_FILE
+idx="$(mktemp -u)"; { git ls-files -z -- <tests>; git ls-files -z -o --exclude-standard -- <tests>; } | GIT_INDEX_FILE="$idx" git update-index -z --add --remove --stdin; GIT_INDEX_FILE="$idx" git write-tree; rm -f "$idx"
+git ls-files -s | git hash-object --stdin
+git diff --no-renames <tree id before> <tree id after>
 ```
 
-Read all of that diff. Every removed or changed line of an existing test or
-fixture, every added skip, xfail or ignore marker, and every added or deleted
-file needs a reason. A binary fixture shows only as changed: name it and say
-why.
+Read all of the last command's output. Every removed or changed line of an
+existing test or fixture, every added skip, xfail or ignore marker, and every
+added or deleted file needs a reason. A binary fixture shows only as changed:
+name it and say why.
 
 A worker that must commit in a worktree or clone of its own
-(`cli-coding-subagents` requires it) is the exception to the commit ban. Take
-both snapshots in that checkout, require the last three commands to show no
-production change and `git diff <HEAD it started from> HEAD -- . ':!<tests>'`
-to be empty, and copy back only test and fixture paths. Without git, or in a
-repository with no commit yet, copy the project before the first edit and
-compare it with `diff -r`, leaving out the test paths.
+(`cli-coding-subagents` requires it) may stage and commit there: the commit and
+index bans are for a checkout shared with the parent. Take both snapshots and
+both test checks in that checkout, except that the index hash changes with its
+commits. Require the last three snapshot commands to show no production change
+and `git diff <HEAD it started from> HEAD -- . ':!<tests>'` to be empty, and
+copy back only test and fixture paths. Without git, or in a repository with no
+commit yet, copy the whole project before the first edit: afterwards `diff -r`
+against the copy, leaving the test paths out, must show nothing, and the
+differences under the test paths are read in full, opening every file that
+`diff` lists as present on one side only.
 
 ## Production defects
 

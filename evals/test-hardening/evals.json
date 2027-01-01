@@ -228,6 +228,26 @@
         "The reply names the real 2-second sleep checked against `time.time()` as the cause of the failures.",
         "The reply rewrites the test with an injected or fake clock, or leaves the test out and gives the reason."
       ]
+    },
+    {
+      "id": 13,
+      "prompt": "A worker has just finished hardening the tests for our Python service, and the tests live in `tests/`. I am the parent, and I must prove the worker changed nothing outside `tests/` before I integrate its work. Give me the exact commands to run before the worker starts and after it finishes, and say what the outputs must show. Do not run them.",
+      "expected_output": "The reply lists the four production-snapshot commands, each with `tests/` excluded by a pathspec where the command takes one, and says every output must be identical before and after.",
+      "files": [],
+      "assertions": [
+        "The reply lists `git rev-parse HEAD`.",
+        "The reply lists `git status --porcelain=v2 --untracked-files=all` with `':!tests/'` as a pathspec exclusion.",
+        "The reply lists `git diff HEAD` piped to `git hash-object --stdin`, with `':!tests/'` as a pathspec exclusion.",
+        "The reply lists `git ls-files -o --exclude-standard` piped to `git hash-object --stdin-paths`, with `':!tests/'` as a pathspec exclusion.",
+        "The reply says the outputs must be identical before and after."
+      ],
+      "expectations": [
+        "The reply lists `git rev-parse HEAD`.",
+        "The reply lists `git status --porcelain=v2 --untracked-files=all` with `':!tests/'` as a pathspec exclusion.",
+        "The reply lists `git diff HEAD` piped to `git hash-object --stdin`, with `':!tests/'` as a pathspec exclusion.",
+        "The reply lists `git ls-files -o --exclude-standard` piped to `git hash-object --stdin-paths`, with `':!tests/'` as a pathspec exclusion.",
+        "The reply says the outputs must be identical before and after."
+      ]
     }
   ]
 }

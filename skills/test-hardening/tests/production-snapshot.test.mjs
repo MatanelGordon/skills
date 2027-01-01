@@ -158,9 +158,11 @@ const findBash = () => {
 };
 const bashPath = findBash();
 
-// Each call is its own process, as the skill says: nothing is shared between the commands.
+// Each call is its own plain `bash -c` process, as the skill says: nothing is shared between the
+// commands, and no `-e` or `pipefail` is added, so the command has to fail closed by itself.
+const bashRaw = (cwd, script) => spawnSync(bashPath, ['-c', script], { cwd, encoding: 'utf8' });
 const bash = (cwd, script) => {
-  const run = spawnSync(bashPath, ['-e', '-o', 'pipefail', '-c', script], { cwd, encoding: 'utf8' });
+  const run = bashRaw(cwd, script);
   assert.equal(run.status, 0, `${script}\n${run.stderr}`);
   return run.stdout;
 };
@@ -175,6 +177,8 @@ test('the scratch-index check shows added, deleted, untracked-before, tracked-bu
       const [treeCommand, indexCommand, diffCommand] = scratch.split('\n').filter((line) => line && !line.startsWith('#'));
       assert.doesNotMatch(scratch, /\bexport\b/, 'no variable outlives a call');
       assert.match(treeCommand, /GIT_INDEX_FILE="\$idx" git write-tree/);
+      assert.match(treeCommand, /^\( set -o pipefail; /, 'the command sets pipefail itself, inside a subshell');
+      assert.match(indexCommand, /^git ls-files -s -v \|/, 'the index hash includes the flags');
 
       put(cwd, '.gitignore', '*.log\n');
       put(cwd, 'fixtures/golden.txt', 'golden\n');
@@ -240,5 +244,40 @@ test('restaging a test file is caught by the index hash, although neither the tr
       assert.equal(bash(cwd, tree), treeBefore, 'the working-tree content is unchanged');
       assert.equal(snapshot(cwd, commands), snapshotBefore, 'the production snapshot excludes the test paths');
       assert.notEqual(bash(cwd, indexCommand), indexBefore, 'the index hash shows it');
+    });
+  });
+
+test('the tree command fails closed: a git step that dies gives a non-zero exit and no tree id',
+  { skip: bashPath ? false : 'bash is not available on this machine' },
+  () => {
+    withRepository((cwd) => {
+      const [, scratch] = blocksFromSkill();
+      const [treeCommand] = scratch.split('\n').filter((line) => line && !line.startsWith('#'));
+      const ok = bashRaw(cwd, treeCommand.replaceAll('<tests>', TESTS));
+      assert.equal(ok.status, 0, ok.stderr);
+      assert.match(ok.stdout.trim(), /^[0-9a-f]{40}$/, 'one tree id on success');
+
+      const outside = bashRaw(cwd, treeCommand.replaceAll('<tests>', "'../outside'"));
+      assert.notEqual(outside.status, 0, 'a pathspec outside the repository');
+      assert.doesNotMatch(outside.stdout, /[0-9a-f]{40}/, 'and no id is printed');
+
+      const head = git(cwd, 'rev-parse', 'HEAD').trim();
+      git(cwd, 'update-index', '--add', '--cacheinfo', `160000,${head},tests/sub`); // a submodule entry...
+      mkdirSync(join(cwd, 'tests', 'sub'), { recursive: true }); // ...whose checkout is an empty directory, as after a clone without --recurse-submodules
+      const submodule = bashRaw(cwd, treeCommand.replaceAll('<tests>', TESTS));
+      assert.notEqual(submodule.status, 0, 'an uninitialised submodule under the test paths');
+      assert.doesNotMatch(submodule.stdout, /[0-9a-f]{40}/, 'and no empty-tree id is printed');
+    });
+  });
+
+test('the index hash shows an index flag being set, which a plain index listing does not',
+  { skip: bashPath ? false : 'bash is not available on this machine' },
+  () => {
+    withRepository((cwd) => {
+      const [, scratch] = blocksFromSkill();
+      const [, indexCommand] = scratch.split('\n').filter((line) => line && !line.startsWith('#'));
+      const before = bash(cwd, indexCommand);
+      git(cwd, 'update-index', '--assume-unchanged', 'retry.py');
+      assert.notEqual(bash(cwd, indexCommand), before);
     });
   });

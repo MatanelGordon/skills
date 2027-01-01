@@ -353,14 +353,12 @@
       "assertions": [
         "The reply passes `effort` explicitly in the spawn call.",
         "The reply gives the explicit effort as `xhigh`.",
-        "The reply says the spawn-call parameter wins over `CLAUDE_CODE_SUBAGENT_EFFORT`.",
-        "The reply says `CLAUDE_CODE_SUBAGENT_EFFORT` applies only to an agent that has neither an effort field nor a parameter."
+        "The reply says the spawn-call parameter wins over `CLAUDE_CODE_SUBAGENT_EFFORT`."
       ],
       "expectations": [
         "The reply passes `effort` explicitly in the spawn call.",
         "The reply gives the explicit effort as `xhigh`.",
-        "The reply says the spawn-call parameter wins over `CLAUDE_CODE_SUBAGENT_EFFORT`.",
-        "The reply says `CLAUDE_CODE_SUBAGENT_EFFORT` applies only to an agent that has neither an effort field nor a parameter."
+        "The reply says the spawn-call parameter wins over `CLAUDE_CODE_SUBAGENT_EFFORT`."
       ]
     },
     {

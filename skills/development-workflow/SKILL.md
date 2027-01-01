@@ -154,7 +154,9 @@ test), and `git diff` of the two tree ids, where every removed or changed line
 of an existing test or fixture, every added skip marker and every added or
 deleted file needs a reason. Confirm the suite is green. Only then integrate
 the additions and record the frozen green commit. A worker in a worktree of its
-own is checked there, as `test-hardening` says.
+own may commit there and is checked there, not with the index-hash match above:
+its production diff against where it started must be empty, and then you copy
+back the test paths or merge its branch, as `test-hardening` says.
 
 ## Pull-request review mode — opt-in
 
@@ -319,9 +321,9 @@ overrides the field: the higher of the floor for its output and your session's
 level. `CLAUDE_CODE_SUBAGENT_EFFORT` applies only when neither a field nor a
 parameter is set. If you do not know your session's level, pass the floor to any
 agent that would not inherit it (one that sets its own `effort` field, runs on
-another model, or runs under `CLAUDE_CODE_SUBAGENT_EFFORT`), and nothing to one
-that would inherit yours, which a floor could lower; say in your report that you
-could not compare.
+another model, or runs under `CLAUDE_CODE_SUBAGENT_EFFORT`), unless its own field
+is already at or above the floor, and nothing to one that would inherit yours,
+which a floor could lower; say in your report that you could not compare.
 `plan-reviewer` and `code-archaeologist` set none.
 `CLAUDE_CODE_EFFORT_LEVEL`, when set, overrides all of it, and Claude Code runs
 a level the model does not support at the nearest lower one; when the

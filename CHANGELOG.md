@@ -23,10 +23,10 @@
   no flag or environment variable that changes a threshold, a skip or what
   counts as a failure (one exception: coverage collection may be switched off
   for narrow and repeat runs where the default options enforce a threshold,
-  and the report says so), never push and never run mutation testing, and, in
-  a checkout shared with the parent, never commit, stash, reset, switch
-  branches or touch the index, even when asked. A worker in a checkout of its
-  own, which `cli-coding-subagents` requires, may stage and commit there. Each
+  and the report says so), never push never commit, stash, reset, switch
+  branches, touch the index or run mutation testing, even when asked, with one
+  exception: a worker dispatched into a checkout of its own, which
+  `cli-coding-subagents` requires, may stage and commit there. Each
   added test runs several times in a row, five when that is cheap and never
   fewer than two, and those runs finish before the one full-suite run, so that
   run covers the final tests. A test that varies is either flaky (fixed or
@@ -44,11 +44,18 @@
   variable outlives it: a tree id from a scratch index outside the repository
   (tracked, tracked-but-ignored and untracked test files, in full, so
   untracked, added, deleted and binary changes and added skip markers show)
-  and a hash of the real index, which the worker must not touch. Without git,
-  a copy and `diff -r`, with the test paths' differences read in full. A test
-  runs the commands in separate bash processes against a temporary repository,
-  including the restaged-file, tracked-but-ignored and nested-glob cases, and
-  two cases (11, 12) join the skill's eval set. The report's FINAL line
+  and a hash of the real index with its flags, which the worker must not
+  touch. The tree command fails closed: a git step that dies gives a non-zero
+  exit and no id, where a plain `;` chain printed the empty-tree id and
+  exited 0. The skill says what the checks do not cover (ignored files,
+  submodules and nested repositories, symlink targets, the mode of an
+  untracked file, flagged files) and that they catch a cooperative worker's
+  mistakes, not deliberate evasion. Without git, a copy and `diff -r`, with the
+  named caches left out and the test paths' differences read in full. A test
+  runs the commands in separate plain bash processes against a temporary
+  repository, including the restaged-file, tracked-but-ignored, nested-glob,
+  fail-closed and index-flag cases, and three cases (11 to 13) join the
+  skill's eval set. The report's FINAL line
   carries the repeat runs.
 - `development-workflow`: stage 4 hands hardening to `test-hardener` where it
   is installed. The parent takes the production snapshot, keeps its `HEAD` and
@@ -69,8 +76,8 @@
   `code-archaeologist` set none). `CLAUDE_CODE_SUBAGENT_EFFORT` applies only
   when neither a field nor a parameter is set; if the session's own level is
   unknown, the floor goes to any agent that would not inherit it (its own
-  field, another model, the variable) and nothing to one that would, and the
-  report says so. `CLAUDE_CODE_EFFORT_LEVEL` overrides all of it. The rule
+  field unless that is already at or above the floor, another model, the
+  variable) and nothing to one that would, and the report says so. `CLAUDE_CODE_EFFORT_LEVEL` overrides all of it. The rule
   covers delegated work only: this repository's skills carry no effort field
   (the validator rejects one), and a skill's text cannot change the effort of a
   stage the agent runs itself. Four new eval cases (20 to 23) check it, and a

@@ -56,11 +56,10 @@ procedure directly and does not dispatch another copy of itself.
    red proof, use a scratch copy/worktree or the known pre-fix commit, introduce
    only the named fault there, observe failure, then discard it. Never hand-
    mutate the feature checkout. Take the [production snapshot](#production-snapshot)
-   before the first edit and after the last. In a checkout shared with the
-   parent, never commit, stash, reset, switch branches or touch the index, and
-   wherever you run, never push, even when asked: the parent integrates. (A
-   worker in a checkout of its own is the exception the snapshot section
-   names.)
+   before the first edit and after the last. Never commit, stash, reset, switch
+   branches or touch the index, and never push, even when asked: the parent
+   integrates. The one exception is a worker dispatched into a worktree or clone
+   of its own, which may stage and commit there (see the snapshot section).
    If tests in a scratch worktree start or reach a server, claim its ports first
    with `development-workflow`'s `worktree-ports.mjs` (in that skill's
    `scripts/`), start servers on that block and point the tests at it, so the
@@ -113,17 +112,19 @@ own shell call: they share nothing, so no variable outlives a call. `<tests>`
 here is all the locations, each quoted and space-separated, without the `':!'`
 (`tests/ '*_test.go'`; an unquoted glob is expanded by the shell). The first
 command stores the test files in a scratch index outside the repository and
-prints a tree id. It lists tracked files from the real index too, so a tracked
-file that is also ignored is not missed, and it shows untracked, added and
-deleted files in full, which a plain `git diff` does not. The second hashes the
-real index, which the worker must not touch: its two outputs must match. The
-tree ids are read back as literals. `git write-tree` leaves unreferenced
+prints one tree id. It fails closed: a git step that dies makes it exit
+non-zero and print nothing, and a run that exits 0 without one id is not a
+result. It lists tracked files from the real index too, so a tracked file that
+is also ignored is not missed, and it shows untracked, added and deleted files
+in full, which a plain `git diff` does not. The second hashes the real index
+with its flags, which the worker must not touch: its two outputs must match.
+The tree ids are read back as literals. `git write-tree` leaves unreferenced
 objects in the object database, which `git gc` removes.
 
 ```bash
-idx="$(mktemp -u)"; { git ls-files -z -- <tests>; git ls-files -z -o --exclude-standard -- <tests>; } | GIT_INDEX_FILE="$idx" git update-index -z --add --remove --stdin; GIT_INDEX_FILE="$idx" git write-tree; rm -f "$idx"
-git ls-files -s | git hash-object --stdin
-git diff --no-renames <tree id before> <tree id after>
+( set -o pipefail; idx="$(mktemp -u "${TMPDIR:-/tmp}/idx.XXXXXX")" && { git ls-files -z -- <tests> && git ls-files -z -o --exclude-standard -- <tests>; } | GIT_INDEX_FILE="$idx" git update-index -z --add --remove --stdin && GIT_INDEX_FILE="$idx" git write-tree; s=$?; rm -f "$idx"; exit $s )
+git ls-files -s -v | git hash-object --stdin
+git diff --no-renames --no-textconv --no-ext-diff <tree id before> <tree id after>
 ```
 
 Read all of the last command's output. Every removed or changed line of an
@@ -131,17 +132,28 @@ existing test or fixture, every added skip, xfail or ignore marker, and every
 added or deleted file needs a reason. A binary fixture shows only as changed:
 name it and say why.
 
+What these checks do not cover: ignored files (above); the contents of
+submodules and nested repositories; the targets of symlinks that point outside
+the tree; the mode of an untracked file; and the content of a file flagged
+`assume-unchanged` or `skip-worktree` (the index hash shows a flag being set,
+not later edits to a flagged file). They catch the mistakes of a cooperative
+worker, not deliberate evasion through git configuration, filters or hooks.
+Name in the report's production check which of these apply to the repository.
+
 A worker that must commit in a worktree or clone of its own
-(`cli-coding-subagents` requires it) may stage and commit there: the commit and
-index bans are for a checkout shared with the parent. Take both snapshots and
-both test checks in that checkout, except that the index hash changes with its
-commits. Require the last three snapshot commands to show no production change
-and `git diff <HEAD it started from> HEAD -- . ':!<tests>'` to be empty, and
-copy back only test and fixture paths. Without git, or in a repository with no
-commit yet, copy the whole project before the first edit: afterwards `diff -r`
-against the copy, leaving the test paths out, must show nothing, and the
-differences under the test paths are read in full, opening every file that
-`diff` lists as present on one side only.
+(`cli-coding-subagents` requires it) is the one exception to the commit and
+index bans: it may stage and commit there. Take both snapshots and both test
+checks in that checkout, except that the index hash changes with its commits.
+Require the last three snapshot commands to show no production change and
+`git diff <HEAD it started from> HEAD -- . ':!<tests>'` to be empty. Then
+either copy back only the test and fixture paths, or merge its branch as
+`cli-coding-subagents` does: with an empty production diff the two come to the
+same, and a non-empty one rules out both. Without git, or in a repository with
+no commit yet, copy the whole project before the first edit: afterwards
+`diff -r` against the copy, leaving out the test paths and the named caches,
+must show nothing, and the differences under the test paths are read in full,
+opening every file inside a directory that `diff` lists as present on one side
+only.
 
 ## Production defects
 

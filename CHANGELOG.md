@@ -23,9 +23,9 @@
   no flag or environment variable that changes a threshold, a skip or what
   counts as a failure (one exception: coverage collection may be switched off
   for narrow and repeat runs where the default options enforce a threshold,
-  and the report says so), never push never commit, stash, reset, switch
-  branches, touch the index or run mutation testing, even when asked, with one
-  exception: a worker dispatched into a checkout of its own, which
+  and the report says so), never push and never run mutation testing, even
+  when asked, and never commit, stash, reset, switch branches or touch the
+  index, except that a worker dispatched into a checkout of its own, which
   `cli-coding-subagents` requires, may stage and commit there. Each
   added test runs several times in a row, five when that is cheap and never
   fewer than two, and those runs finish before the one full-suite run, so that
@@ -34,9 +34,10 @@
   "Production snapshot" section replaces the vague hash check with four exact
   git commands, using only git, run at the repository root before the first
   edit and after the last: they must print the same output, so an edit, a new
-  file, a changed untracked file, a restaged file or a commit of production
-  code all show (the status is the `--porcelain=v2` form, which prints the
-  staged object ids). Ignored files the tests read are hashed too, or the
+  file, a changed untracked file, a restaged file, a commit of production
+  code or a switch of branch all show (the status is the `--porcelain=v2`
+  form, which prints the staged object ids; the untracked hash reads raw
+  bytes, so a line-ending rule cannot hide a change). Ignored files the tests read are hashed too, or the
   report says "ignored inputs not verified". The snapshot cannot see inside
   the excluded test paths, so the parent also reads the changed paths there (a
   changed `conftest.py` is not a test) and takes two test checks before
@@ -45,16 +46,21 @@
   (tracked, tracked-but-ignored and untracked test files, in full, so
   untracked, added, deleted and binary changes and added skip markers show)
   and a hash of the real index with its flags, which the worker must not
-  touch. The tree command fails closed: a git step that dies gives a non-zero
-  exit and no id, where a plain `;` chain printed the empty-tree id and
-  exited 0. The skill says what the checks do not cover (ignored files,
-  submodules and nested repositories, symlink targets, the mode of an
-  untracked file, flagged files) and that they catch a cooperative worker's
+  touch. Both fail closed: a git step that dies, or test locations that match
+  no file, gives a non-zero exit and no id, where a plain `;` chain printed the
+  empty-tree id and exited 0, and the skill says what to do after a non-zero
+  exit. It also says what the checks do not cover (ignored files, submodules
+  and nested repositories, symlink targets, the mode of an untracked file,
+  line-ending-only changes where git normalizes them, flagged files) and that they catch a cooperative worker's
   mistakes, not deliberate evasion. Without git, a copy and `diff -r`, with the
   named caches left out and the test paths' differences read in full. A test
   runs the commands in separate plain bash processes against a temporary
   repository, including the restaged-file, tracked-but-ignored, nested-glob,
-  fail-closed and index-flag cases, and three cases (11 to 13) join the
+  fail-closed (an outside pathspec, a submodule, no match, a subdirectory, an
+  unreadable index), index-flag, line-ending and branch-switch cases, and the
+  import check for a worker that commits: its branch is merged only when no
+  commit on it touched a path outside the tests, since an empty endpoint diff
+  hides a production edit that a later commit reverts, and three cases (11 to 13) join the
   skill's eval set. The report's FINAL line
   carries the repeat runs.
 - `development-workflow`: stage 4 hands hardening to `test-hardener` where it

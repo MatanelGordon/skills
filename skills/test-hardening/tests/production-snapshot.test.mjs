@@ -178,7 +178,7 @@ test('the scratch-index check shows added, deleted, untracked-before, tracked-bu
       assert.doesNotMatch(scratch, /\bexport\b/, 'no variable outlives a call');
       assert.match(treeCommand, /GIT_INDEX_FILE="\$idx" git write-tree/);
       assert.match(treeCommand, /^\( set -o pipefail; /, 'the command sets pipefail itself, inside a subshell');
-      assert.match(indexCommand, /^git ls-files -s -v \|/, 'the index hash includes the flags');
+      assert.match(indexCommand, /^\( set -o pipefail; git ls-files -s -v \| git hash-object --stdin \)$/, 'the index hash includes the flags and sets pipefail itself');
 
       put(cwd, '.gitignore', '*.log\n');
       put(cwd, 'fixtures/golden.txt', 'golden\n');
@@ -281,3 +281,84 @@ test('the index hash shows an index flag being set, which a plain index listing 
       assert.notEqual(bash(cwd, indexCommand), before);
     });
   });
+
+test('the tree command exits non-zero and prints no id when the test locations match no file, or when run below the root',
+  { skip: bashPath ? false : 'bash is not available on this machine' },
+  () => {
+    withRepository((cwd) => {
+      const [, scratch] = blocksFromSkill();
+      const [treeCommand] = scratch.split('\n').filter((line) => line && !line.startsWith('#'));
+      const noMatch = bashRaw(cwd, treeCommand.replaceAll('<tests>', "'test/'"));
+      assert.notEqual(noMatch.status, 0, 'a typo in the location');
+      assert.doesNotMatch(noMatch.stdout, /[0-9a-f]{40}/);
+
+      const joined = bashRaw(cwd, treeCommand.replaceAll('<tests>', "'tests/ *_test.go'"));
+      assert.notEqual(joined.status, 0, 'two locations inside one pair of quotes');
+      assert.doesNotMatch(joined.stdout, /[0-9a-f]{40}/);
+
+      const below = bashRaw(join(cwd, 'tests'), treeCommand.replaceAll('<tests>', "'tests/'"));
+      assert.notEqual(below.status, 0, 'run from a subdirectory');
+      assert.doesNotMatch(below.stdout, /[0-9a-f]{40}/);
+    });
+  });
+
+test('the index command exits non-zero when git cannot read the index, with no pipefail added by the caller',
+  { skip: bashPath ? false : 'bash is not available on this machine' },
+  () => {
+    withRepository((cwd) => {
+      const [, scratch] = blocksFromSkill();
+      const [, indexCommand] = scratch.split('\n').filter((line) => line && !line.startsWith('#'));
+      assert.equal(bashRaw(cwd, indexCommand).status, 0);
+      const broken = bashRaw(cwd, `export GIT_DIR=${join(cwd, 'no-such-git-dir')}; ${indexCommand}`);
+      assert.notEqual(broken.status, 0);
+    });
+  });
+
+test('a line-ending change to an untracked file is shown, although a .gitattributes line-ending rule normalizes it', () => {
+  withRepository((cwd, commands) => {
+    put(cwd, '.gitattributes', '* text=auto\n');
+    put(cwd, 'run.sh', '#!/bin/sh\necho hi\n');
+    const before = snapshot(cwd, commands);
+    put(cwd, 'run.sh', '#!/bin/sh\r\necho hi\r\n');
+    assert.notEqual(snapshot(cwd, commands), before);
+  });
+});
+
+test('switching branches at the same commit is shown by the first command', () => {
+  withRepository((cwd, commands) => {
+    const before = snapshot(cwd, commands);
+    git(cwd, 'checkout', '-q', '-b', 'worker-branch');
+    assert.notEqual(snapshot(cwd, commands), before);
+  });
+});
+
+test('the import check names a commit that edits production and a later one that reverts it, and prints nothing for test-only commits', () => {
+  withRepository((cwd) => {
+    const text = skillText().replace(/\r\n/g, '\n');
+    const found = /`(git log --format= --name-only <HEAD it started from>\.\.HEAD -- \. ':!<tests>')`/.exec(text);
+    assert.ok(found, 'the skill gives the log command');
+    const run = (start) => {
+      const expanded = found[1].replace('<HEAD it started from>', start).replace("':!<tests>'", "':!tests/'");
+      const [program, ...args] = words(expanded);
+      const result = spawnSync(program, args, { cwd, encoding: 'utf8' });
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout;
+    };
+    git(cwd, 'add', '-A');
+    git(cwd, 'commit', '-q', '-m', 'feature');
+    const start = git(cwd, 'rev-parse', 'HEAD').trim();
+
+    put(cwd, 'tests/test_more.py', 'def test_more():\n    pass\n');
+    git(cwd, 'add', '-A');
+    git(cwd, 'commit', '-q', '-m', 'tests only');
+    assert.equal(run(start), '', 'test-only commits: nothing to name');
+
+    const original = readFileSync(join(cwd, 'retry.py'), 'utf8');
+    put(cwd, 'retry.py', 'def retry(fn):\n    return None\n');
+    git(cwd, 'commit', '-q', '-am', 'edit production');
+    put(cwd, 'retry.py', original);
+    git(cwd, 'commit', '-q', '-am', 'revert production');
+    assert.equal(git(cwd, 'diff', start, 'HEAD', '--', '.', ':!tests/'), '', 'the endpoint diff is empty');
+    assert.match(run(start), /retry\.py/, 'but the log names the path');
+  });
+});

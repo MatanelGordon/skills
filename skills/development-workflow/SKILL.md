@@ -154,9 +154,10 @@ test), and `git diff` of the two tree ids, where every removed or changed line
 of an existing test or fixture, every added skip marker and every added or
 deleted file needs a reason. Confirm the suite is green. Only then integrate
 the additions and record the frozen green commit. A worker in a worktree of its
-own may commit there and is checked there, not with the index-hash match above:
+own may commit there and is checked there, not with the `HEAD` and index-hash match above:
 its production diff against where it started must be empty, and then you copy
-back the test paths or merge its branch, as `test-hardening` says.
+back the test paths or, if no commit on it touched another path, merge its branch,
+as `test-hardening` says.
 
 ## Pull-request review mode — opt-in
 

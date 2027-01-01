@@ -71,32 +71,38 @@ test('stage 4 snapshots production before and after the worker, and the skill de
   assert.match(workflow, /take the production snapshot defined in `test-hardening` and keep its `HEAD`,/);
   assert.match(workflow, /take its two test checks \(a scratch-index tree id and the index hash\), dispatch, then take the snapshot and both checks again/);
   assert.match(workflow, /nothing was committed and the index is untouched/);
-  assert.match(workflow, /A worker in a worktree of its own may commit there and is checked there, not with the index-hash match above/);
+  assert.match(workflow, /A worker in a worktree of its own may commit there and is checked there, not with the `HEAD` and index-hash match above/);
   assert.match(workflow, /`git diff` of the two tree ids, where every removed or changed line of an existing test or fixture, every added skip marker and every added or deleted file needs a reason/);
   assert.match(workflow, /a changed `conftest\.py` or helper is not a test/);
   assert.match(workflow, /Only then integrate the additions/);
   assert.match(hardeningRaw, /^## Production snapshot$/m);
   const commands = /```bash\r?\n([\s\S]*?)\r?\n```/.exec(hardeningRaw.slice(hardeningRaw.indexOf('## Production snapshot')))?.[1].split(/\r?\n/);
   assert.deepEqual(commands, [
-    'git rev-parse HEAD',
+    'git rev-parse HEAD --abbrev-ref HEAD',
     "git status --porcelain=v2 --untracked-files=all -- . ':!<tests>'",
     "git diff HEAD -- . ':!<tests>' | git hash-object --stdin",
-    "git ls-files -o --exclude-standard -- . ':!<tests>' | git hash-object --stdin-paths",
+    "git ls-files -o --exclude-standard -- . ':!<tests>' | git hash-object --no-filters --stdin-paths",
   ]);
+  assert.match(hardening, /The first command pins the commit and the branch: the parent records both before dispatch and rejects any other/);
+  assert.match(hardening, /hashes the raw bytes of each untracked file \(`--no-filters`\), so a line-ending rule in `\.gitattributes` cannot hide a change/);
   assert.doesNotMatch(hardening, /sha256sum|xargs/);
   assert.match(hardening, /a file restaged with other content shows even when its working-tree content is the same/);
   assert.match(hardening, /The snapshot leaves ignored files out: when the tests read one \(a `\.env`, a local config\), hash it before and after too/);
   assert.match(hardening, /stores the test files in a scratch index outside the repository and prints one tree id/);
-  assert.match(hardening, /It fails closed: a git step that dies makes it exit non-zero and print nothing/);
+  assert.match(hardening, /It fails closed: a git step that dies, or `<tests>` matching no file, makes it exit non-zero and print nothing/);
+  assert.match(hardening, /A non-zero exit from any command here is not a result\. When the error names a path/);
+  assert.match(hardening, /or for the no-tests case skip the tree check and read every test file the worker added in full\. Run the commands at the repository root/);
   assert.match(hardening, /What these checks do not cover: ignored files \(above\); the contents of submodules and nested repositories/);
+  assert.match(hardening, /a line-ending-only change to a tracked file where git normalizes line endings \(`text=auto`, `core\.autocrlf`\), which commits as no change/);
   assert.match(hardening, /They catch the mistakes of a cooperative worker, not deliberate evasion through git configuration, filters or hooks/);
   assert.match(hardening, /lists tracked files from the real index too, so a tracked file that is also ignored is not missed/);
   assert.match(hardening, /each command in its own shell call: they share nothing, so no variable outlives a call/);
-  assert.match(hardening, /The second hashes the real index with its flags, which the worker must not touch/);
+  assert.match(hardening, /The second hashes the real index with its flags, which the worker must not touch: its two outputs must match, and a non-zero exit is not a result/);
   assert.match(hardening, /write "ignored inputs not verified" in the report's production check/);
   assert.match(hardening, /is the one exception to the commit and index bans: it may stage and commit there/);
-  assert.match(hardening, /either copy back only the test and fixture paths, or merge its branch as `cli-coding-subagents` does/);
-  assert.match(hardening, /differences under the test paths are read in full, opening every file inside a directory that `diff` lists as present on one side only/);
+  assert.match(hardening, /copy back only the test and fixture paths\. Merge its branch, as `cli-coding-subagents` does, only if no commit on it touched another path/);
+  assert.match(hardening, /an empty endpoint diff does not rule out a commit that changes production followed by one that reverts it/);
+  assert.match(hardening, /differences under the test paths are read in full, opening every file that `diff` lists as present on one side only and every file inside a directory it lists so/);
   assert.doesNotMatch(hardeningRaw.slice(hardeningRaw.indexOf('## Production snapshot')), /\bexport\b/);
   assert.match(hardening, /A binary fixture shows only as changed: name it and say why/);
   assert.match(agent, /Never commit, push, stash, reset, switch branches or touch the index/);

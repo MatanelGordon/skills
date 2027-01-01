@@ -3,13 +3,14 @@
 ## 1.28.0 — 2026-12-30
 
 - New agent `test-hardener`: the worker for `development-workflow`'s
-  test-hardening stage. It preloads the `test-hardening` skill, so the
-  procedure and report stay in one place, and adds fresh eyes and a budget for
-  runs. It finds gaps with what the repository already has, changed-line
-  coverage and repeat runs, adds tests and fixtures only, never commits,
-  pushes or touches the index, never touches production, runner configuration
-  or thresholds, never runs mutation testing even when asked, and chases no
-  coverage number. It runs at `high` effort: the tools show where to look, but
+  test-hardening stage. It preloads the `test-hardening` skill, which holds the
+  procedure, the boundaries (tests and fixtures only; no commit, push or index
+  edit; no change to production, runner configuration or thresholds; no
+  mutation testing even when asked; no coverage number as a goal), the quality
+  rules and the report, so each lives in one place. The agent file is a short
+  description and a short body: fresh eyes, its input, that it works in the
+  parent's checkout and dispatches no other agent, and that its reply is the
+  skill's report. It runs at `high` effort: the tools show where to look, but
   whether an assertion proves anything is a judgement, and no measurement yet
   supports less. Its eval set (9 cases) is in
   `evals/agents/test-hardener.evals.json`. The README, the two hero and two

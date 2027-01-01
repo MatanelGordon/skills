@@ -34,7 +34,8 @@ procedure directly and does not dispatch another copy of itself.
 2. **Behavior map.** Trace changed public behavior, boundaries, state
    transitions, errors, and integration seams. Read only the applicable lenses
    in [edge-case-lenses.md](references/edge-case-lenses.md).
-3. **Existing proof.** Map each risk to a behavioral test or mark it unproved.
+3. **Existing proof.** Read the changed files and the tests that already cover
+   them, then map each risk to a behavioral test or mark it unproved.
    Executing a line is not proof. Where the repository already runs coverage,
    a report scoped to the changed files shows where to look: an uncovered
    changed line is a lead for step 2, never a target to reach, and a covered
@@ -75,7 +76,9 @@ procedure directly and does not dispatch another copy of itself.
    omissions, and residual risk.
 
 Stop when every applicable risk is covered, deliberately omitted with a reason,
-or returned as a production defect. Do not keep generating tests for coverage.
+or returned as a production defect; "already sufficient" is a valid result. Do
+not keep generating tests for coverage: a coverage percentage or a test count
+is never the goal, and a coverage change goes in the report as a fact.
 
 ## Production snapshot
 
@@ -185,11 +188,15 @@ in-file test; do not pretend the production file stayed byte-identical.
 - Assert public results, visible state, documented errors, durable side effects,
   or protocol messages—not private helpers or incidental call order.
 - Keep one behavioral reason per test; parameterize real boundary families.
+  Use property or fuzz tests only where the repository already uses such a
+  library, and only for a family of boundaries.
 - Use deterministic clocks, seeds, fixtures, ports, and resources.
 - Prefer semantic assertions to broad snapshots.
 - A test that cannot name its distinct failure is not added.
 
 ## Output
+
+Commands and paths, not narration.
 
 ```text
 BASELINE: command and result

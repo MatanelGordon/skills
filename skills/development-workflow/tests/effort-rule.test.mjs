@@ -44,10 +44,32 @@ test('test-hardener runs at high, preloads test-hardening and cannot dispatch an
   const tools = (field(front, 'tools') ?? '').split(',').map((tool) => tool.trim());
   assert.deepEqual(tools, ['Read', 'Grep', 'Glob', 'Bash', 'Edit', 'Write']);
   const body = flatten(text.slice(text.indexOf('\n---', 4)));
-  assert.match(body, /Tests and fixtures only/);
-  assert.match(body, /Never dispatch another agent/);
-  assert.match(body, /Never run mutation testing or triage mutants, even when asked/);
-  assert.match(body, /No numeric targets/);
+  assert.match(body, /dispatch no other agent/);
+  assert.match(body, /the skill's bans on committing, stashing, resetting, switching branches and touching the index apply to you in full/);
+  assert.match(body, /Your reply is the skill's report block, exactly as the skill defines it/);
+});
+
+test('the agent keeps a short description and leaves its rules to the skill it preloads', async () => {
+  const text = await read('agents', 'test-hardener.md');
+  const description = flatten(/^description:\s*>\s*\r?\n((?:[ \t]+.*(?:\r?\n|$))+)/m.exec(text)?.[1] ?? '');
+  assert.ok(description.length > 0 && description.length <= 250, `description is ${description.length} chars`);
+  assert.match(description, /^Use PROACTIVELY at development-workflow's test-hardening stage/);
+  const body = flatten(text.slice(text.indexOf('\n---', 4)));
+  assert.doesNotMatch(body, /Hard boundaries|Let tools find the gaps/, 'the procedure and boundaries live in the skill');
+  const hardening = flatten(await read('skills', 'test-hardening', 'SKILL.md'));
+  for (const rule of [
+    /Do not edit production, dependencies, runner or coverage configuration, thresholds, skips, an existing assertion/,
+    /Never commit, stash, reset, switch branches or touch the index, and never push, even when asked/,
+    /To run mutation testing or triage mutants, even when asked/,
+    /A worker follows this procedure directly and does not dispatch another copy of itself/,
+    /\"already sufficient\" is a valid result/,
+    /a coverage percentage or a test count is never the goal, and a coverage change goes in the report as a fact/,
+    /Use property or fuzz tests only where the repository already uses such a library, and only for a family of boundaries/,
+    /Read the changed files and the tests that already cover them, then map each risk/,
+    /Commands and paths, not narration/,
+  ]) {
+    assert.match(hardening, rule);
+  }
 });
 
 test('test-hardener ships an eval set for its boundaries', async () => {
@@ -105,7 +127,6 @@ test('stage 4 snapshots production before and after the worker, and the skill de
   assert.match(hardening, /differences under the test paths are read in full, opening every file that `diff` lists as present on one side only and every file inside a directory it lists so/);
   assert.doesNotMatch(hardeningRaw.slice(hardeningRaw.indexOf('## Production snapshot')), /\bexport\b/);
   assert.match(hardening, /A binary fixture shows only as changed: name it and say why/);
-  assert.match(agent, /Never commit, push, stash, reset, switch branches or touch the index/);
 });
 
 test('the boundaries hold for any worker, because the skill states them and not only the agent', async () => {

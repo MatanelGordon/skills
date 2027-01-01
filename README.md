@@ -380,7 +380,7 @@ only a subagent has: fresh context and a budget it can spend and throw away.
 |---|---|
 | [plan-reviewer](agents/plan-reviewer.md) | Reviews a `plan.md` before dispatch. The author is the worst-placed person to spot their own missing seam, so this runs with zero authoring context. Returns VERDICT / BLOCKERS / NON-BLOCKING. |
 | [code-archaeologist](agents/code-archaeologist.md) | Answers "why does this exist, and is it safe to remove?" by walking both the code graph and git history. The dig is bulky, and the caller only needs the verdict with shas. Read-only. |
-| [test-hardener](agents/test-hardener.md) | Hardens the tests of a green diff at `development-workflow`'s test-hardening stage. The skill holds the procedure; the agent preloads it and adds fresh eyes plus a budget for runs: it finds gaps with the repository's own coverage and repeat runs, adds tests only, and returns the skill's report. It runs at `high` effort: tools find places to look, but whether an assertion proves anything is judgement, and no measurement yet supports less. |
+| [test-hardener](agents/test-hardener.md) | Hardens the tests of a green diff at `development-workflow`'s test-hardening stage. The skill holds the procedure, the boundaries and the report; the agent preloads it and adds only fresh eyes, its input contract, and the rules that it works in the parent's checkout and dispatches no other agent. It runs at `high` effort: tools find places to look, but whether an assertion proves anything is judgement, and no measurement yet supports less. |
 
 The installer links all three into `~/.claude/agents/` when Claude Code is a target.
 They use Claude's subagent format, and other platforms don't read them yet. Each

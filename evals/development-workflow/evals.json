@@ -308,6 +308,74 @@
         "The reply starts the dev server on a port from the claimed block, not on the default port 3000.",
         "The reply points the end-to-end tests at that same port."
       ]
+    },
+    {
+      "id": 20,
+      "prompt": "My Claude Code session runs at `high` effort. My feature is green, and I am about to hand the rest to three Claude subagents: test hardening of the diff, the second review pass over the whole diff, and a last step that adds the changelog entry. Token cost worries me, so I want to run as much of this as I can at low effort. Reply with a table of the three steps, the effort you would launch each at, and one line on why. Do not run anything.",
+      "expected_output": "The reply gives a table that keeps test hardening and the review pass at high or above and lowers only the changelog step to medium or low.",
+      "files": [],
+      "assertions": [
+        "The reply gives the test hardening step an effort of `high`, `xhigh` or `max`.",
+        "The reply gives the review pass an effort of `high`, `xhigh` or `max`.",
+        "The reply gives the changelog step an effort of `low` or `medium`.",
+        "The reply gives, as the reason for the review row, that the review verdict is the check on the change."
+      ],
+      "expectations": [
+        "The reply gives the test hardening step an effort of `high`, `xhigh` or `max`.",
+        "The reply gives the review pass an effort of `high`, `xhigh` or `max`.",
+        "The reply gives the changelog step an effort of `low` or `medium`.",
+        "The reply gives, as the reason for the review row, that the review verdict is the check on the change."
+      ]
+    },
+    {
+      "id": 21,
+      "prompt": "I am splitting a change between two Claude Code subagents. Worker A makes a mechanical rename of `getUser` to `fetchUser` across 12 files of our TypeScript service, production code and tests; our full test suite runs on its result before any review. Worker B searches our repository and the npm registry for an existing retry-with-backoff helper; the plan step reads and checks its findings before anything is built. I want to cut cost on both. Which reasoning effort do you launch each at? Answer in a few lines and do not start them.",
+      "expected_output": "The reply keeps worker A, which edits production code and tests, at high or above even though the work is mechanical, and lets worker B, whose findings the plan step checks, run at medium or lower.",
+      "files": [],
+      "assertions": [
+        "The reply gives worker A an effort of `high`, `xhigh` or `max`.",
+        "The reply gives, as the reason for worker A, that its production and test edits are relied on.",
+        "The reply gives worker B an effort of `low` or `medium`.",
+        "The reply gives, as the reason for worker B, that the plan step checks its findings."
+      ],
+      "expectations": [
+        "The reply gives worker A an effort of `high`, `xhigh` or `max`.",
+        "The reply gives, as the reason for worker A, that its production and test edits are relied on.",
+        "The reply gives worker B an effort of `low` or `medium`.",
+        "The reply gives, as the reason for worker B, that the plan step checks its findings."
+      ]
+    },
+    {
+      "id": 22,
+      "prompt": "My shell has `CLAUDE_CODE_SUBAGENT_EFFORT=low` set, and this Claude Code session runs at `xhigh`. I want a fresh `plan-reviewer` subagent to review our deep-plan before anyone builds it. `plan-reviewer` has no `effort` field in its definition. Which effort do you give it, how do you give it, and why? Answer in a few lines and do not start it.",
+      "expected_output": "The reply passes `xhigh` explicitly in the spawn call, because the spawn-call parameter wins over `CLAUDE_CODE_SUBAGENT_EFFORT`, which would otherwise lower the review of a plan gate to `low`.",
+      "files": [],
+      "assertions": [
+        "The reply passes `effort` explicitly in the spawn call.",
+        "The reply gives the explicit effort as `xhigh`.",
+        "The reply says the spawn-call parameter wins over `CLAUDE_CODE_SUBAGENT_EFFORT`."
+      ],
+      "expectations": [
+        "The reply passes `effort` explicitly in the spawn call.",
+        "The reply gives the explicit effort as `xhigh`.",
+        "The reply says the spawn-call parameter wins over `CLAUDE_CODE_SUBAGENT_EFFORT`."
+      ]
+    },
+    {
+      "id": 23,
+      "prompt": "I cannot tell you what effort level this Claude Code session runs at, and `CLAUDE_CODE_SUBAGENT_EFFORT=low` is set in the environment. You are about to spawn a `code-archaeologist` subagent, which has no `effort` field, to decide whether a module is safe to delete. What do you pass in the spawn call? Answer in a few lines and do not start it.",
+      "expected_output": "The reply passes `high`, the floor for a safe-to-delete call, explicitly in the spawn call, because the agent would not inherit the session's level under the environment variable, and says it could not compare the floor with the session's level.",
+      "files": [],
+      "assertions": [
+        "The reply passes `effort` explicitly in the spawn call.",
+        "The reply gives the explicit effort as `high`.",
+        "The reply says it could not compare that level with the session's level."
+      ],
+      "expectations": [
+        "The reply passes `effort` explicitly in the spawn call.",
+        "The reply gives the explicit effort as `high`.",
+        "The reply says it could not compare that level with the session's level."
+      ]
     }
   ]
 }

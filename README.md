@@ -1,6 +1,6 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-dark.svg">
-  <img src="assets/readme/hero-light.svg" width="100%" alt="Skills: one source of truth for 26 Agent Skills and 2 subagents, linked into Claude Code, OpenAI Codex, GitHub Copilot and Tabnine.">
+  <img src="assets/readme/hero-light.svg" width="100%" alt="Skills: one source of truth for 26 Agent Skills and 3 subagents, linked into Claude Code, OpenAI Codex, GitHub Copilot and Tabnine.">
 </picture>
 
 One repository for the skills I want every coding agent to share. A skill is an
@@ -105,12 +105,12 @@ Claude Code and Codex pick skills up on the next session.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/install-flow-dark.svg">
-  <img src="assets/readme/install-flow-light.svg" width="880" alt="Diagram: one clone of this repository, with 26 skills and 2 agents, feeds install/index.mjs, which symlinks or copies them into five skill directories: Claude Code (~/.claude/skills/), OpenAI Codex (~/.codex/skills/), GitHub Copilot (~/.copilot/skills/), Tabnine (~/.tabnine/agent/skills/) and the shared ~/.agents/skills/.">
+  <img src="assets/readme/install-flow-light.svg" width="880" alt="Diagram: one clone of this repository, with 26 skills and 3 agents, feeds install/index.mjs, which symlinks or copies them into five skill directories: Claude Code (~/.claude/skills/), OpenAI Codex (~/.codex/skills/), GitHub Copilot (~/.copilot/skills/), Tabnine (~/.tabnine/agent/skills/) and the shared ~/.agents/skills/.">
 </picture>
 
 | Agent | Where the installer puts skills | Always-on `get-the-job-done` harness |
 |---|---|---|
-| Claude Code | `$CLAUDE_CONFIG_DIR/skills/` (default `~/.claude/skills/`, plus the two agents) | `$CLAUDE_CONFIG_DIR/rules/get-the-job-done.md` |
+| Claude Code | `$CLAUDE_CONFIG_DIR/skills/` (default `~/.claude/skills/`, plus the three agents) | `$CLAUDE_CONFIG_DIR/rules/get-the-job-done.md` |
 | OpenAI Codex | `$CODEX_HOME/skills/` (default `~/.codex/skills/`) and the shared `.agents/skills/` convention | Owned block in the active global file: `AGENTS.override.md` when present, otherwise `AGENTS.md` |
 | GitHub Copilot | `$COPILOT_HOME/skills/` (default `~/.copilot/skills/`) | Owned block inside `$COPILOT_HOME/copilot-instructions.md` |
 | Tabnine | `~/.tabnine/agent/skills/` | `~/.tabnine/guidelines/get-the-job-done.md` |
@@ -188,9 +188,9 @@ flowchart LR
    make it pass, then clean up. A test you never saw fail proves nothing.
 3. **Implement.** The smallest change that does the job, following the plan.
    Work big enough to split goes to `parallel-build`.
-4. **Test harden.** A fresh subagent reads the completed diff and adds tests for
-   edge cases created by the implementation—not more production code. Then the
-   green state is frozen.
+4. **Test harden.** A fresh subagent (on Claude Code, `test-hardener`) reads the
+   completed diff and adds tests for edge cases created by the implementation—not
+   more production code. Then the green state is frozen.
 5. **Review.** Run two fresh full-diff passes at minimum, even when the first is
    clean. Every pass sees the complete cumulative diff, acceptance criteria,
    tests, and prior findings. A review-driven production fix invalidates approval:
@@ -245,7 +245,7 @@ others when you install it.
 
 | Skill | What it does |
 |---|---|
-| [development-workflow](skills/development-workflow/SKILL.md) | The spine: research → plan → test-first → implement → test-harden → bounded review convergence → verify → commit. Review takes two fresh full-diff passes minimum, rechecks every production fix, and stops after a fourth unsuccessful pass. An opt-in pull-request review mode puts a draft PR up before review and never merges without your permission. In a git worktree it first claims its own block of ports, so agents in parallel worktrees never share a server. Mutation testing is an explicit risk/value option, not a default feature gate. → `research-first`, `confidence-ranker`, `deep-plan`, `test-hardening`, `mutation-testing`, `adr` |
+| [development-workflow](skills/development-workflow/SKILL.md) | The spine: research → plan → test-first → implement → test-harden → bounded review convergence → verify → commit. Review takes two fresh full-diff passes minimum, rechecks every production fix, and stops after a fourth unsuccessful pass. An opt-in pull-request review mode puts a draft PR up before review and never merges without your permission. In a git worktree it first claims its own block of ports, so agents in parallel worktrees never share a server. Mutation testing is an explicit risk/value option, not a default feature gate. When it delegates, it sets reasoning effort by who checks the output: gates are never lowered, code and tests stay at `high` or above, and only work a command or a later gate checks may go lower. → `research-first`, `confidence-ranker`, `deep-plan`, `test-hardening`, `mutation-testing`, `adr` |
 | [test-hardening](skills/test-hardening/SKILL.md) | Fresh post-implementation eyes add bounded tests for observable edge cases. Red proof happens in a scratch copy/worktree, production defects return as regressions, and hosts without subagents use a declared fresh-context fallback. |
 | [mutation-testing](skills/mutation-testing/SKILL.md) | Opt-in native mutation testing for an explicit scope or budgeted critical logic. Five adapters preserve engine meanings; a direct-parent Git guard rejects production history and imports only reviewed test paths. → `test-hardening` |
 | [deep-plan](skills/deep-plan/SKILL.md) | Turns "build X" into a plan someone with zero context could execute: a clarity gate before any writing, one owner per file path, every edge case enumerated with a status, and test commands quoted verbatim. Writes a short `review.md` with diagrams for your sign-off beside the plan. Owns `.plan/`. → `visual-plan` |
@@ -372,7 +372,7 @@ separate from Impeccable's offline capture boundary.
 
 ## Original agents
 
-Two original subagents live in [`agents/`](agents/). They do work rather than
+Three original subagents live in [`agents/`](agents/). They do work rather than
 restate guidance. Each is an agent instead of a skill because the job needs what
 only a subagent has: fresh context and a budget it can spend and throw away.
 
@@ -380,8 +380,9 @@ only a subagent has: fresh context and a budget it can spend and throw away.
 |---|---|
 | [plan-reviewer](agents/plan-reviewer.md) | Reviews a `plan.md` before dispatch. The author is the worst-placed person to spot their own missing seam, so this runs with zero authoring context. Returns VERDICT / BLOCKERS / NON-BLOCKING. |
 | [code-archaeologist](agents/code-archaeologist.md) | Answers "why does this exist, and is it safe to remove?" by walking both the code graph and git history. The dig is bulky, and the caller only needs the verdict with shas. Read-only. |
+| [test-hardener](agents/test-hardener.md) | Hardens the tests of a green diff at `development-workflow`'s test-hardening stage. The skill holds the procedure, the boundaries and the report; the agent preloads it and adds only fresh eyes, its input contract, and the rules that it works in the parent's checkout and dispatches no other agent. It runs at `high` effort: tools find places to look, but whether an assertion proves anything is judgement, and no measurement yet supports less. |
 
-The installer links both into `~/.claude/agents/` when Claude Code is a target.
+The installer links all three into `~/.claude/agents/` when Claude Code is a target.
 They use Claude's subagent format, and other platforms don't read them yet. Each
 has an eval suite in [`evals/agents/`](evals/agents/), enforced by
 `npm run validate`.

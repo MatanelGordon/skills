@@ -136,11 +136,28 @@ conventions. Commit at coherent green points when commits are in scope.
 After planned behavior is green, use `test-hardening` with the acceptance
 criteria, final diff, plan edge cases, and existing tests. It adds bounded,
 observable test/fixture coverage only. A production defect returns as a failing
-regression. A host without subagents runs the same protocol after a context
-reset and reports that independent eyes were unavailable.
+regression. On Claude Code, hand it to the `test-hardener` agent where it is
+installed: it preloads the skill, uses the repository's own coverage and
+repeat-run tooling to find gaps, and returns the skill's report. If it reports
+the skill missing, or the agent is not installed, a fresh worker follows the
+skill. A host without subagents runs the same protocol after a context reset
+and reports that independent eyes were unavailable.
 
-Integrate green additions, verify production was not changed, and record the
-frozen green commit.
+Check the worker's report yourself rather than trusting it, in this order:
+take the production snapshot defined in `test-hardening` and keep its `HEAD`,
+take its two test checks (a scratch-index tree id and the index hash), dispatch,
+then take the snapshot and both checks again. The snapshot and the index hash
+must print the same as before, so no non-test path changed, nothing was
+committed and the index is untouched. Then read what they cannot see: the
+changed paths under the test paths (a changed `conftest.py` or helper is not a
+test), and `git diff` of the two tree ids, where every removed or changed line
+of an existing test or fixture, every added skip marker and every added or
+deleted file needs a reason. Confirm the suite is green. Only then integrate
+the additions and record the frozen green commit. A worker in a worktree of its
+own may commit there and is checked there, not with the `HEAD` and index-hash match above:
+its production diff against where it started must be empty, and then you copy
+back the test paths or, if no commit on it touched another path, merge its branch,
+as `test-hardening` says.
 
 ## Pull-request review mode — opt-in
 
@@ -273,6 +290,46 @@ calls belong in the repository's decision-record convention when it has one.
 
 Skipping a stage can be right; skipping silently is drift. State the skipped
 stage, reason, and residual risk in one sentence.
+
+## Effort when you delegate
+
+Reasoning effort is set where work is handed off: in a subagent's definition,
+in a spawn call, or in a CLI worker's flag. A stage you run yourself runs at
+your session's effort, so no instruction here can lower it. Choose by who
+checks the output:
+
+| The output is | Effort |
+|---|---|
+| The gate itself: a plan, a review verdict, a "safe to delete" call, whether a mutant is equivalent | `high` at least and your session's level if that is higher; `xhigh` for a plan |
+| Production code or tests that others will rely on | `high` at least |
+| Checked by a command or by a later gate: a search fan-out for prior art, wiring a changelog entry, CI polling | May drop to `medium` or `low` |
+
+Where another skill names the effort for its own work, that wins when it is
+higher, and this table never lowers it: `deep-plan` needs `xhigh`, and
+`cli-coding-subagents` gives every CLI worker `high` or `xhigh`, docs and wiring
+included, and again when a codex worker is resumed. This table decides what
+those leave open, mostly Claude subagents. When two rows fit, take the higher. A
+saving that nothing measured does not justify going below the floor, because a
+missed defect shows nowhere.
+
+A subagent's `effort` field replaces the session's level in both directions: it
+is a default, not a floor. One without the field runs at the session's level
+only on the session's own model and while `CLAUDE_CODE_SUBAGENT_EFFORT` is
+unset. When its effective level is below the floor for its output (or, for a
+gate, below your session's level), or when you cannot tell what level it will
+run at, pass `effort` in the spawn call (Claude Code 2.1.292 or later), which
+overrides the field: the higher of the floor for its output and your session's
+level. `CLAUDE_CODE_SUBAGENT_EFFORT` applies only when neither a field nor a
+parameter is set. If you do not know your session's level, pass the floor to any
+agent that would not inherit it (one that sets its own `effort` field, runs on
+another model, or runs under `CLAUDE_CODE_SUBAGENT_EFFORT`), unless its own field
+is already at or above the floor, and nothing to one that would inherit yours,
+which a floor could lower; say in your report that you could not compare.
+`plan-reviewer` and `code-archaeologist` set none.
+`CLAUDE_CODE_EFFORT_LEVEL`, when set, overrides all of it, and Claude Code runs
+a level the model does not support at the nearest lower one; when the
+environment keeps a worker below its floor, say so in your report.
+`test-hardener` is defined at `high`.
 
 ## Anti-patterns
 
